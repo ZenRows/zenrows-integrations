@@ -543,6 +543,13 @@ const o11Listing = () => {
 };
 const listing = (extra) => ({ "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\n", "platforms/piece/README.md": "# Piece\n", "platforms/piece/listing.yaml": o11Listing() + extra });
 test("a listing that matches its schema passes", passes(listing("")));
+test("o11 lists no Batch or Crawl endpoint, and excludes each of their operations", () => {
+  const api = parseYaml(readFileSync(join(root, "dist/o11/o11.yaml"), "utf8")).listings[0];
+  const isAsync = (path) => /^\/(jobs|crawls)(\/|$)/.test(path);
+  assert.deepEqual(api.endpoints.filter((e) => isAsync(e.path)).map((e) => e.id), []);
+  const excluded = api.coverage.excluded.map((e) => `${e.method} ${e.path}`);
+  for (const operation of ["POST /jobs", "GET /jobs/{job_id}", "POST /crawls", "POST /crawls/{crawl_id}/stop"]) assert.ok(excluded.includes(operation), operation);
+});
 test("a listing with a duplicate key fails", fails(listing("spec: 2026-11-01\n"), "piece: listing.yaml: Map keys must be unique"));
 test("a listing with a YAML alias fails", fails(listing("review: &r x\nnotes: *r\n"), "uses a YAML alias"));
 test("a listing with a field its schema doesn't allow fails", fails(listing("made_up_field: 1\n"), "must NOT have additional properties"));

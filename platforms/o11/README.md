@@ -6,15 +6,17 @@ It's a code host, and the listing is generated. Edit these, never `dist/o11/`:
 
 | File | What's in it |
 |---|---|
-| `scripts/o11.yaml` | the listing's fixed parts, as YAML: provider, base URL and key, coverage, and the three price blocks (`per_credit`, `unresolved`, `free`) with their text |
-| `shared/billing.yaml` | which endpoints we offer (to every host, not only o11) and how each is billed; every other API operation is under `not_offered`, which the listing's `coverage.excluded` comes from |
-| `scripts/render.mjs` | adds one endpoint per offered API endpoint, with every field from the spec (id, name, description, base URL, key, parameters, example), and the price block for its billing kind |
+| `scripts/o11.yaml` | the listing's fixed parts, as YAML: provider, base URL and key, coverage, the paths o11 leaves out (`asyncPaths`), and the price blocks (`per_credit`, `free`) with their text |
+| `shared/billing.yaml` | which endpoints we offer (to every host, not only o11) and how each is billed; every other API operation is under `not_offered`, which the listing's `coverage.excluded` comes from, with what o11 leaves out |
+| `scripts/render.mjs` | adds one endpoint per offered API endpoint that isn't async, with every field from the spec (id, name, description, base URL, key, parameters, example), and the price block for its billing kind |
 
 `GET /` is listed as the shared Fetch and Extract endpoints (`shared/endpoints.yaml`). Where the spec has no description, the listing uses its summary. The contact email comes from `shared/vars.yaml`, and the pricing facts in the price blocks from `shared/text/`. The listing has no `fixtures` (sample calls): they're optional in o11's format, and the spec doesn't pair requests with responses.
 
 ## What's listed
 
-Fetch, Extract (and its domain preparation), Batch and Crawl. Fetch and Extract are priced per credit used, read from the `X-Request-Credits` response header, at the public pay-as-you-go rate cited with the [pricing page](https://docs.zenrows.com/first-steps/pricing). Starting a Batch job or a crawl is `unresolved`: they're billed after they run, so o11's team settles their price in review. Reading and managing what was created is free. What we left out, with the reason, is under `coverage.excluded`.
+Fetch and Extract, and Extract's domain preparation. They're priced per credit used, read from the `X-Request-Credits` response header, at the agent pay-as-you-go rate on [Agentic Payments](https://docs.zenrows.com/first-steps/agentic-payments#pricing). The domain preparation endpoints are free.
+
+Batch and Crawl are left out on o11, though other hosts list them. o11 runs every endpoint as one call, with no jobs, webhooks or schedules, so `render.mjs` leaves out everything under `asyncPaths` in `scripts/o11.yaml` and anything billed after it runs. Their operations go to `coverage.excluded`, with every other operation we don't offer. Don't move them to `not_offered` in `shared/billing.yaml`: that would drop them from every host.
 
 **Before submitting, GTM confirms the prices.** Tech owns the rest.
 
