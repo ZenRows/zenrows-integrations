@@ -1,0 +1,20 @@
+# Sample calls o11's review replays instead of testing the endpoint itself, by
+# endpoint id. Each is a real response from the production API (see README.md).
+# render.mjs adds them to dist/o11/o11.yaml; an id that isn't listed fails the render.
+get_extract_domain_status:
+  - name: A prepared domain
+    request:
+      pathParams: { domain: scrapingcourse.com }
+    response:
+      status: 200
+      body:
+        domain: scrapingcourse.com
+        status: ready
+        state: ready
+        roles:
+          - { role: detail, status: ready }
+          - { role: detail, status: ready }
+          - { role: detail, status: ready }
+        submitted_at: "2026-09-11T14:33:45.000519Z"
+        updated_at: "2026-09-11T14:35:03.172241Z"
+    expectedChargeMicros: 0

@@ -258,6 +258,27 @@ listings:
             url: https://docs.zenrows.com/first-steps/pricing
             observedAt: 2026-11-13T09:00:00Z
             note: "Uses no credits: it fetches no pages."
+        fixtures:
+          - name: A prepared domain
+            request:
+              pathParams:
+                domain: scrapingcourse.com
+            response:
+              status: 200
+              body:
+                domain: scrapingcourse.com
+                status: ready
+                state: ready
+                roles:
+                  - role: detail
+                    status: ready
+                  - role: detail
+                    status: ready
+                  - role: detail
+                    status: ready
+                submitted_at: 2026-09-11T14:33:45.000519Z
+                updated_at: 2026-09-11T14:35:03.172241Z
+            expectedChargeMicros: 0
     coverage:
       observedAt: 2026-11-13T09:00:00Z
       sources:

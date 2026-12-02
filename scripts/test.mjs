@@ -550,6 +550,7 @@ test("o11 lists no Batch or Crawl endpoint, and excludes each of their operation
   const excluded = api.coverage.excluded.map((e) => `${e.method} ${e.path}`);
   for (const operation of ["POST /jobs", "GET /jobs/{job_id}", "POST /crawls", "POST /crawls/{crawl_id}/stop"]) assert.ok(excluded.includes(operation), operation);
 });
+test("an o11 fixture for an endpoint the listing doesn't offer fails the render", fails({ "platforms/o11/scripts/fixtures.yaml": "get_batch_job: []\n" }, 'platforms/o11/scripts/fixtures.yaml: "get_batch_job" is not an endpoint the listing offers'));
 test("a listing with a duplicate key fails", fails(listing("spec: 2026-11-01\n"), "piece: listing.yaml: Map keys must be unique"));
 test("a listing with a YAML alias fails", fails(listing("review: &r x\nnotes: *r\n"), "uses a YAML alias"));
 test("a listing with a field its schema doesn't allow fails", fails(listing("made_up_field: 1\n"), "must NOT have additional properties"));
