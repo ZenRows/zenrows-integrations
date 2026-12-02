@@ -25,13 +25,13 @@ export const scrapeUrlAction = createAction({
   outputSchema: scrapeOutputSchema(),
   aiMetadata: {
     description:
-      'Fetches one web page through Zenrows and returns its content as Markdown, HTML, plain text or a full-page screenshot, getting past CAPTCHAs and anti-bot systems. Pick this when you have the exact URL and need the page content; use Extract Structured Data when you need specific fields as JSON. Read-only against the target, so retries are safe, but each call spends Zenrows credits: {{< credit-weights}}; {{< failed-not-billed}}, but {{< target-gone-billed}}.',
+      "Fetches one web page through Zenrows and returns its content as Markdown, HTML, plain text or a full-page screenshot, getting past CAPTCHAs and anti-bot systems. Pick this when you have the exact URL and need the page content; use Extract Structured Data when you need specific fields as JSON. Read-only against the target, so retries are safe, but each call spends Zenrows credits: {{< credit-weights}}; {{< failed-not-billed}}, but {{< target-gone-billed}}.",
     idempotent: true,
   },
   props: {
     url: Property.ShortText({
       displayName: 'URL',
-      description: FETCH_PARAMS.properties.url.description,
+      description: plainText(FETCH_PARAMS.properties.url.description),
       required: true,
     }),
     output_format: Property.StaticDropdown<OutputFormat>({
@@ -63,7 +63,7 @@ export const scrapeUrlAction = createAction({
     }),
     custom_headers: Property.Object({
       displayName: 'Custom Headers',
-      description: FETCH_PARAMS.properties.custom_headers.description,
+      description: plainText(FETCH_PARAMS.properties.custom_headers.description),
       required: false,
     }),
   },
@@ -127,6 +127,11 @@ function pngOrThrow(data: Buffer): Buffer {
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// The builder shows descriptions as plain text, so the spec's `code` marks go.
+function plainText(text: string): string {
+  return text.replace(/`/g, '');
+}
 
 // The headers the form holds as text, trimmed; other values are left out.
 function stringValues(value: Record<string, unknown> | null | undefined): Record<string, string> {
