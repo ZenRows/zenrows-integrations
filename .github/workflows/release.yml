@@ -121,17 +121,33 @@ jobs:
     runs-on: ubuntu-latest
     # Required reviewers: the prod-approvers team. Holds no secrets.
     environment: release-approval
-    permissions: {}
+    permissions:
+      actions: read
     steps:
-      - run: echo "Approved."
+      # Without required reviewers the environment holds nothing back, for
+      # example when GitHub creates it on first use, so the run stops here.
+      - name: Check that the environment needs a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release-approval" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length')
+          if [ "$reviewers" -eq 0 ]; then
+            echo "::error::The release-approval environment has no required reviewers, so nobody approved this release."
+            exit 1
+          fi
+          echo "Approved."
 
   release:
     name: Tag and release
     needs: [detect, approve]
     # approve is skipped when no released host needs approval; a rejected
-    # approval fails it, so nothing is tagged or published.
+    # approval fails it, so nothing is tagged or published. A failed detect
+    # stops the release too, because approve is then skipped as well.
     if: >-
-      !cancelled() && needs.detect.outputs.release == 'true'
+      !cancelled() && needs.detect.result == 'success'
+      && needs.detect.outputs.release == 'true'
       && (needs.approve.result == 'success' || needs.approve.result == 'skipped')
     runs-on: ubuntu-latest
     # The release environment deploys only from main.
