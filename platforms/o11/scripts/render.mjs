@@ -1,7 +1,7 @@
 // Builds dist/o11/o11.yaml from o11.yaml next to this file (the listing's fixed
 // parts) and the published API spec: one endpoint per operation we offer
-// (shared/billing.yaml) that isn't async, with every field from the spec and the
-// price block for its billing kind. npm run render runs it.
+// (shared/billing.yaml), with every field from the spec and the price block for its
+// billing kind. npm run render runs it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
@@ -10,17 +10,14 @@ const inputKeys = { query: "queryParams", path: "pathParams", body: "body" };
 
 export default function render({ values, fill, apiEndpoints, apiNotOffered }) {
   const text = fill(readFileSync(join(import.meta.dirname, "o11.yaml"), "utf8"));
-  const { prices, excludedReason, asyncPaths, ...listing } = parse(text);
+  const { prices, excludedReason, ...listing } = parse(text);
   // The most one request can cost.
   prices.per_credit.price.maximumMicros = Number(values.credit_price_micros) * Number(values.request_max_credits);
   const api = listing.listings[0];
 
   // The endpoints we offer, and what we don't, are shared (shared/billing.yaml); each
-  // endpoint gets the price block for its billing kind. o11 leaves out what is
-  // billed after it runs and everything under asyncPaths, which other hosts still list.
-  const isAsync = (e) => e.billing === "after_run" || asyncPaths.some((p) => e.path === p || e.path.startsWith(`${p}/`));
-  const offered = apiEndpoints();
-  const endpoints = offered.filter((e) => !isAsync(e));
+  // endpoint gets the price block for its billing kind.
+  const endpoints = apiEndpoints();
   const priceOf = (e) => {
     if (!prices[e.billing]) throw new Error(`platforms/o11/scripts/o11.yaml: prices has no block for ${e.billing}`);
     return prices[e.billing];
@@ -50,8 +47,7 @@ export default function render({ values, fill, apiEndpoints, apiNotOffered }) {
     endpoint.fixtures = fixtures[id];
   }
   api.coverage.included = api.endpoints.map((e) => ({ endpointId: e.id, sources: [values.openapi_url] }));
-  const leftOut = offered.filter(isAsync).map((e) => e.operation);
-  api.coverage.excluded = [...apiNotOffered(), ...leftOut].map((operation) => {
+  api.coverage.excluded = apiNotOffered().map((operation) => {
     const [method, path] = operation.split(" ");
     return { method, path, reason: excludedReason };
   });
