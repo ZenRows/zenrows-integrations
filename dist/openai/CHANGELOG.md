@@ -5,11 +5,11 @@
 
 ### Features
 
-* **openai:** The `scrape-webpage` skill explains Adaptive Stealth Mode, and that a request carrying both `css_extractor` and `response_type` answers with the `css_extractor` fields. ([bd65d61](https://github.com/ZenRows/zenrows-integrations/commit/bd65d610be811762a87dbbf03043f40df75cb267))
-* **openai:** `getting-started` names ChatGPT and Codex, and on a 401 or `AUTH003` asks the user to reconnect Zenrows the same way they first connected it. ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
-* **openai:** The plugin description in `plugin.json`, the README intro and the opening of `using-zenrows` now say in full what Zenrows does: fetch any public page as Markdown, HTML or text, pull structured fields as JSON, run batch jobs, crawl a site from one start URL and drive a hosted browser, with proxies, JavaScript rendering and anti-bot protection handled by Zenrows. ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
-* **openai:** The README has a Setup section: install Zenrows from the plugins directory in ChatGPT or Codex, sign in when the model first asks to use it, then try the example prompt. ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
-* **openai:** The README links the MCP server documentation, and the contact address is integrations@zenrows.com (was success@zenrows.com). ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
+* The `scrape-webpage` skill explains Adaptive Stealth Mode, and that a request carrying both `css_extractor` and `response_type` answers with the `css_extractor` fields. ([bd65d61](https://github.com/ZenRows/zenrows-integrations/commit/bd65d610be811762a87dbbf03043f40df75cb267))
+* `getting-started` names ChatGPT and Codex, and on a 401 or `AUTH003` asks the user to reconnect Zenrows the same way they first connected it. ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
+* The plugin description in `plugin.json`, the README intro and the opening of `using-zenrows` now say in full what Zenrows does: fetch any public page as Markdown, HTML or text, pull structured fields as JSON, run batch jobs, crawl a site from one start URL and drive a hosted browser, with proxies, JavaScript rendering and anti-bot protection handled by Zenrows. ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
+* The README has a Setup section: install Zenrows from the plugins directory in ChatGPT or Codex, sign in when the model first asks to use it, then try the example prompt. ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
+* The README links the MCP server documentation, and the contact address is integrations@zenrows.com (was success@zenrows.com). ([3041d76](https://github.com/ZenRows/zenrows-integrations/commit/3041d76a7f3c5344727c2100d925cc5f89299896))
 
 
 ### Bug Fixes
