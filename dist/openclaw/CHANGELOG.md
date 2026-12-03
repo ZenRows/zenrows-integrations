@@ -5,16 +5,16 @@
 
 ### Features
 
-* **openclaw:** `zenrows-batch` saves results to `./.zenrows/` only when the agent can write files, and `proxy_country` works with the default settings. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
-* **openclaw:** `zenrows-getting-started` checks the plugin with `openclaw plugins inspect zenrows`, gives the `openclaw mcp set` and `openclaw mcp login` steps up front, and tells a sign-in problem (401, `AUTH003`) apart from used-up credits (`AUTH004`, `AUTH014`), where reconnecting won't help. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
-* **openclaw:** Every skill states that the user's instructions take precedence over it. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
-* **openclaw:** The `zenrows` overview skill lists the `account_usage` tool, which reads the account's plan and usage without changing anything. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
-* **openclaw:** The plugin description in `package.json`, `openclaw.plugin.json` and the README says in full what Zenrows does, the README says it needs Node.js 24.16 or newer, and the contact address is integrations@zenrows.com (was support@zenrows.com). ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
+* `zenrows-batch` saves results to `./.zenrows/` only when the agent can write files, and `proxy_country` works with the default settings. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
+* `zenrows-getting-started` checks the plugin with `openclaw plugins inspect zenrows`, gives the `openclaw mcp set` and `openclaw mcp login` steps up front, and tells a sign-in problem (401, `AUTH003`) apart from used-up credits (`AUTH004`, `AUTH014`), where reconnecting won't help. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
+* Every skill states that the user's instructions take precedence over it. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
+* The `zenrows` overview skill lists the `account_usage` tool, which reads the account's plan and usage without changing anything. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
+* The plugin description in `package.json`, `openclaw.plugin.json` and the README says in full what Zenrows does, the README says it needs Node.js 24.16 or newer, and the contact address is integrations@zenrows.com (was support@zenrows.com). ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
 
 
 ### Bug Fixes
 
-* **openclaw:** Skills no longer pass `mode='auto'` to `scrape`, which has no `mode` parameter; Zenrows adds JavaScript rendering or premium proxies on its own when a page needs them. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
+* Skills no longer pass `mode='auto'` to `scrape`, which has no `mode` parameter; Zenrows adds JavaScript rendering or premium proxies on its own when a page needs them. ([4b80c9a](https://github.com/ZenRows/zenrows-integrations/commit/4b80c9ac78dfdb52562a38f11f62f80e11ca3fd5))
 
 ## 0.1.4
 
