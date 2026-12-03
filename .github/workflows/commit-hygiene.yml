@@ -71,3 +71,59 @@ jobs:
             exit 1
           fi
           echo "The PR title, body, branch name and commit messages are clean."
+
+      # release-please lists a merged PR in the changelog of every released host whose
+      # dist/<host>/ it changes, worded as the PR wrote it. So an entry scoped to one
+      # host must not reach another: feat(monid) once landed in four hosts' notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Check that each changelog entry fits every host it reaches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          # Released hosts: release-please package folder -> component (its tag and changelog name).
+          mapfile -t packages < <(jq -r '.packages | to_entries[] | "\(.key) \(.value.component // (.key | split("/") | last))"' release-please-config.json)
+          mapfile -t hosts < <(find platforms -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
+          [ -n "$files" ] || { echo "::error::The PR has no changed files to check."; exit 1; }
+
+          # The released hosts whose changelog this PR reaches.
+          reached=()
+          for p in "${packages[@]}"; do
+            read -r dir component <<<"$p"
+            if grep -q "^$dir/" <<<"$files"; then reached+=("$component"); fi
+          done
+
+          # The entries: the override block's lines if there is one, else the title.
+          body=$(tr -d '\r' <<<"$PR_BODY")
+          override=$(sed -n '/BEGIN_COMMIT_OVERRIDE/,/END_COMMIT_OVERRIDE/{/COMMIT_OVERRIDE/d;/^[[:space:]]*$/d;p}' <<<"$body")
+          entries=${override:-$PR_TITLE}
+
+          failed=0
+          visible='^(feat|fix|perf|revert)(\(([a-z][a-z0-9-]*)\))?!?: '
+          while IFS= read -r entry; do
+            [[ $entry =~ $visible ]] || continue
+            scope=${BASH_REMATCH[3]}
+            # Only a host's own scope is a problem: a shared scope (skills, render, …) is meant for every host.
+            [[ " ${hosts[*]} " == *" $scope "* ]] || continue
+            others=()
+            for h in "${reached[@]}"; do [ "$h" = "$scope" ] || others+=("$h"); done
+            if [ "${#others[@]}" -gt 0 ]; then
+              echo "Changelog entry scoped to $scope would also be listed for ${others[*]}, because this PR changes their dist/ folders:"
+              echo "  entry: $entry"
+              failed=1
+            fi
+          done <<<"$entries"
+
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::Each changelog entry is listed for every released host whose dist/ folder the PR changes. Move the change to the other hosts into its own PR, with a shared scope such as skills or render and an entry that reads right for each of them, or list entries between BEGIN_COMMIT_OVERRIDE and END_COMMIT_OVERRIDE that do (see CONTRIBUTING.md)."
+            exit 1
+          fi
+          echo "Every changelog entry fits each released host it reaches${reached[*]:+: ${reached[*]}}."
