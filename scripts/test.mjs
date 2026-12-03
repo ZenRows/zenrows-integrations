@@ -122,6 +122,13 @@ test("an unknown variable fails", fails({ ...piece, "platforms/piece/src/index.t
 test("a code host with no README fails", fails({ ...piece, "platforms/piece/README.md": null }, "a code host needs platforms/piece/README.md"));
 test("a code host with a skills/ folder fails", fails({ ...piece, "platforms/piece/skills/scrape/SKILL.md": "x\n" }, "a code host (kind: code) ships no skills"));
 test("a skill reference in a code host fails", fails({ ...piece, "platforms/piece/src/index.ts": "export const s = \"{{skill:batch}}\";\n" }, "a code host (kind: code) ships no skills"));
+test("a code host calling the API without X-ZenRows-Client fails, and one sending it passes", () => {
+  const call = 'export const base = "https://api.zenrows.com/v1/";\n';
+  fails({ ...piece, "platforms/piece/src/index.ts": call }, "piece: its code calls api.zenrows.com without sending X-ZenRows-Client: piece")();
+  fails({ ...piece, "platforms/piece/src/index.ts": call, "platforms/piece/src/index.test.ts": 'expect(h["X-ZenRows-Client"]).toBe("piece");\n' }, "without sending X-ZenRows-Client")();
+  passes({ ...piece, "platforms/piece/src/index.ts": `${call}export const headers = { "X-ZenRows-Client": "piece" };\n` })();
+  passes({ ...piece, "platforms/piece/listing.yaml": "server: https://api.zenrows.com/v1/\n" })();
+});
 test("an unreleased code host needs no upload:", passes(piece));
 test("an unreleased code host with an upload: to and url fails", fails({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\nupload:\n  to: npm\n  url: https://www.npmjs.com/\n" }, "has no release, so an upload reminder can never fire"));
 test("a released host without upload: fails", fails({

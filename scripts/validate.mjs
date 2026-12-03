@@ -274,6 +274,12 @@ for (const host of hosts()) {
     if (!existsSync(join(platformsDir, host, "README.md"))) {
       errors.push(`${host}: a code host needs platforms/${host}/README.md; the hosts list in README.md links to it`);
     }
+    // Code that calls the API names its host in X-ZenRows-Client, or the
+    // gateway can't tell its traffic from anyone else's. A listing has no code.
+    const code = [...files].filter(([f]) => /\.[cm]?[jt]sx?$/.test(f) && !/\.test\.|__tests__\//.test(f)).map(([, buf]) => buf.toString("utf8"));
+    if (code.some((text) => text.includes("api.zenrows.com")) && !code.some((text) => /X-ZenRows-Client/i.test(text))) {
+      errors.push(`${host}: its code calls api.zenrows.com without sending X-ZenRows-Client: ${host} (see CONTRIBUTING.md)`);
+    }
     report.push(`${host}: code host, ships only its own files`);
     continue;
   }
