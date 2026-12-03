@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse as parseYaml } from "yaml";
-import { openapi, root } from "./lib.mjs";
+import { apiEndpoints, openapi, root } from "./lib.mjs";
 
 // Every tracked file (-z keeps non-ASCII names as they are), so catalogs at the
 // top of the repo (.claude-plugin/, …) come too. One deleted locally is left out.
@@ -473,6 +473,37 @@ test("a render script fills a template's variables and snippets", () => {
   const r = run(renders('export default ({ fill }) => ({ "note.txt": fill("{{host_full}}: {{< cost}}") });\n', { "shared/text/cost.md": "One credit.\n" }), tokenSpec, ["dist/piece/note.txt"]);
   assert.ok(r.ok, r.out);
   assert.equal(r.dist("dist/piece/note.txt"), "Piece: One credit.");
+});
+
+// Zapier writes one create per offered endpoint (platforms/zapier/scripts/render.mjs)
+// beside the three legacy creates, which are hidden and must not change.
+const zapierVars = (textFields) => ({
+  "platforms/zapier/vars.yaml": readFileSync(join(root, "platforms/zapier/vars.yaml"), "utf8").replace(/^text_fields: .*$/m, textFields),
+});
+const legacyZapierCreates = ["scrape_url", "scrape_url_html", "scrape_url_selectors"];
+test("a text_fields name no offered endpoint takes fails the Zapier render", fails(
+  zapierVars("text_fields: [nope]"),
+  'platforms/zapier/scripts/render.mjs: vars.yaml text_fields names "nope", but the API spec takes no "nope" in any endpoint we offer',
+));
+test("a legacy Zapier create the generated index.js lists but the host doesn't have fails the render", fails(
+  { "platforms/zapier/creates/scrape_url_html.js": null },
+  "platforms/zapier/scripts/render.mjs: index.js lists creates/scrape_url_html.js, but platforms/zapier/creates/ has no such file",
+));
+test("Zapier gets a create per offered endpoint, and index.js lists the hidden legacy ones too", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id);
+  const create = (id) => `dist/zapier/creates/${id}.js`;
+  const r = run({}, {}, ["dist/zapier/index.js", ...[...legacyZapierCreates, ...generated].map(create)]);
+  assert.ok(r.ok, r.out);
+  const index = r.dist("dist/zapier/index.js");
+  for (const id of generated) {
+    assert.ok(r.dist(create(id)), `${create(id)} is missing`);
+    assert.ok(index.includes(`require('./creates/${id}.js')`), index);
+  }
+  for (const id of legacyZapierCreates) {
+    assert.ok(r.dist(create(id)).includes("    hidden: true,"), `${create(id)} should be hidden`);
+    assert.ok(index.includes(`require('./creates/${id}.js')`), index);
+  }
+  assert.ok(r.dist(create("fetch")).includes('label: "Fetch Page"'), r.dist(create("fetch")));
 });
 
 // release-please rewrites each JSON file it bumps as JSON.stringify(…, null, 2), so
