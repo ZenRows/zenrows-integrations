@@ -145,7 +145,8 @@
     },
     "dist/o11": {
       "component": "o11",
-      "package-name": "o11"
+      "package-name": "o11",
+      "release-as": "0.1.0"
     }
   }
 }
