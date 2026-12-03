@@ -76,7 +76,12 @@ export default defineProvider({
         ],
     },
     auth: { inject: presets.auth.header("X-API-Key") },
-    request: { baseUrl: "https://api.zenrows.com/v1" },
+    request: {
+        baseUrl: "https://api.zenrows.com/v1",
+        /** Zenrows reads it to tell which integration a request came
+         *  from, as the keenable connector names Monid to Keenable. */
+        headers: { "X-ZenRows-Client": "monid" },
+    },
     // Zenrows documents a ceiling of 3 minutes per request and tells
     // clients to set a 180 s timeout; the run budget leaves room for the
     // response to arrive.
