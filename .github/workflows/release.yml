@@ -28,6 +28,52 @@ jobs:
           manifest-file: .release-please-manifest.json
           skip-github-release: true
 
+      # release-please starts every entry with its scope in bold. In a host's own
+      # changelog the host's scope only repeats the host (**cursor:** in Cursor's), so
+      # drop it from the newest section of the changelog and from the PR description;
+      # shared scopes such as **skills:** stay. This runs after every rebuild of the
+      # release PRs, so a rebuild can't bring the prefix back.
+      - name: Drop each host's own scope from its release PR's notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # $1: component; the text is on stdin. Only the first "## " section changes.
+          strip() { C="$1" perl -0777 -pe 's/(^## .*?)(?=^## |\z)/my $x = $1; $x =~ s{^\* \*\*\Q$ENV{C}\E:\*\* }{* }gm; $x/mse'; }
+
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[]
+            | select(.user.login == "github-actions[bot]" and (.head.ref | startswith("release-please--branches--main--components--")))
+            | "\(.number) \(.head.ref)"')
+          [ -n "$prs" ] || { echo "No open release PR."; exit 0; }
+          config=$(gh api "repos/$GITHUB_REPOSITORY/contents/release-please-config.json?ref=$GITHUB_SHA" --jq .content | base64 -d)
+
+          while read -r number branch; do
+            component=${branch#release-please--branches--main--components--}
+            dir=$(jq -r --arg c "$component" '.packages | to_entries[]
+              | select((.value.component // (.key | split("/") | last)) == $c) | .key' <<<"$config")
+            [ -n "$dir" ] || { echo "::warning::No release-please package for $component (PR #$number)."; continue; }
+
+            path="$dir/CHANGELOG.md"
+            if file=$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$branch"); then
+              jq -r .content <<<"$file" | base64 -d >"$RUNNER_TEMP/old.md"
+              strip "$component" <"$RUNNER_TEMP/old.md" >"$RUNNER_TEMP/new.md"
+              if ! cmp -s "$RUNNER_TEMP/old.md" "$RUNNER_TEMP/new.md"; then
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$path" \
+                  -f message="chore: drop the $component scope from its own changelog" \
+                  -f content="$(base64 -w0 <"$RUNNER_TEMP/new.md")" \
+                  -f sha="$(jq -r .sha <<<"$file")" -f branch="$branch" >/dev/null
+                echo "PR #$number: dropped the $component scope from $path."
+              fi
+            fi
+
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .body >"$RUNNER_TEMP/body.md"
+            strip "$component" <"$RUNNER_TEMP/body.md" >"$RUNNER_TEMP/newbody.md"
+            if ! cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/newbody.md"; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -F body=@"$RUNNER_TEMP/newbody.md" >/dev/null
+              echo "PR #$number: dropped the $component scope from the description."
+            fi
+          done <<<"$prs"
+
   detect:
     name: Detect a release
     runs-on: ubuntu-latest
