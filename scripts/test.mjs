@@ -543,6 +543,7 @@ const o11Listing = () => {
 };
 const listing = (extra) => ({ "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\n", "platforms/piece/README.md": "# Piece\n", "platforms/piece/listing.yaml": o11Listing() + extra });
 test("a listing that matches its schema passes", passes(listing("")));
+test("an o11 fixture for an endpoint the listing doesn't offer fails the render", fails({ "platforms/o11/scripts/fixtures.yaml": "made_up_endpoint: []\n" }, 'platforms/o11/scripts/fixtures.yaml: "made_up_endpoint" is not an endpoint the listing offers'));
 test("a listing with a duplicate key fails", fails(listing("spec: 2026-11-01\n"), "piece: listing.yaml: Map keys must be unique"));
 test("a listing with a YAML alias fails", fails(listing("review: &r x\nnotes: *r\n"), "uses a YAML alias"));
 test("a listing with a field its schema doesn't allow fails", fails(listing("made_up_field: 1\n"), "must NOT have additional properties"));

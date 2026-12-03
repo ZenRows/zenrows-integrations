@@ -14,7 +14,7 @@ It's a code host, and the listing is generated. Edit these, never `dist/o11/`:
 
 ## What's listed
 
-Fetch, Extract (and its domain preparation), Batch and Crawl. Fetch and Extract are priced per credit used, read from the `X-Request-Credits` response header, at the public pay-as-you-go rate cited with the [pricing page](https://docs.zenrows.com/first-steps/pricing). Starting a Batch job or a crawl is `unresolved`: they're billed after they run, so o11's team settles their price in review. Reading and managing what was created is free. What we left out, with the reason, is under `coverage.excluded`.
+Fetch, Extract (and its domain preparation), Batch and Crawl. Fetch and Extract are priced per credit used, read from the `X-Request-Credits` response header, at the agent pay-as-you-go rate on [Agentic Payments](https://docs.zenrows.com/first-steps/agentic-payments#pricing). Starting a Batch job or a crawl is `unresolved`: they're billed after they run, so o11's team settles their price in review. Reading and managing what was created is free. What we left out, with the reason, is under `coverage.excluded`.
 
 **Before submitting, GTM confirms the prices.** Tech owns the rest.
 

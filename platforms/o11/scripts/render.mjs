@@ -40,6 +40,12 @@ export default function render({ values, fill, apiEndpoints, apiNotOffered }) {
     ...(Object.keys(e.example).length ? { example: e.example } : {}),
     ...priceOf(e),
   }));
+  const fixtures = parse(readFileSync(join(import.meta.dirname, "fixtures.yaml"), "utf8")) ?? {};
+  for (const id of Object.keys(fixtures)) {
+    const endpoint = api.endpoints.find((e) => e.id === id);
+    if (!endpoint) throw new Error(`platforms/o11/scripts/fixtures.yaml: "${id}" is not an endpoint the listing offers`);
+    endpoint.fixtures = fixtures[id];
+  }
   api.coverage.included = api.endpoints.map((e) => ({ endpointId: e.id, sources: [values.openapi_url] }));
   api.coverage.excluded = apiNotOffered().map((operation) => {
     const [method, path] = operation.split(" ");

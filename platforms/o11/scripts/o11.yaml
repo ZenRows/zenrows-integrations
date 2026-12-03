@@ -42,7 +42,7 @@ prices:
       meter: { kind: response_usage }
       maximumMicros: # render.mjs: credit_price_micros × request_max_credits
       evidence:
-        url: https://docs.zenrows.com/first-steps/pricing
+        url: https://docs.zenrows.com/first-steps/agentic-payments#pricing
         observedAt: {{observed_at}}
         note: >-
           Credits per successful request: {{< credit-weights}}; {{< extract-no-credits}}.
