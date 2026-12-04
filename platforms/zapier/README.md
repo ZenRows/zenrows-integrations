@@ -1,0 +1,166 @@
+# Zenrows app for Zapier
+
+The Zenrows app on [Zapier](https://zapier.com), the one customers already have
+in their Zaps. It is a Zapier Platform CLI app, so it is plain CommonJS that
+Zapier bundles and runs, and this is a **code host**: `npm run render` writes
+`dist/zapier/`, which is the app exactly as `zapier push` uploads it. Nothing
+here is a skill or a plugin, and this README stays here rather than shipping.
+
+## The three legacy actions
+
+`creates/scrape_url.js`, `creates/scrape_url_html.js` and
+`creates/scrape_url_selectors.js` are the app's original actions, as the Zapier
+CLI converted them from the visual builder. They are byte-identical to that
+converted code apart from one line each, where `hidden: false` became
+`hidden: true`. A hidden action disappears from the action picker for anyone
+building a new Zap, and keeps running for every Zap that already uses it.
+
+Nothing in those three files may change. Not the perform logic, not a field key,
+not a label, not a sample, not the whitespace. Each of them is the live
+behaviour of somebody's working Zap, and a field key is the name their mapping
+is stored under. A diff against the snapshot branch
+(`snapshot/zapier-app-as-converted`) should show that one `hidden:` line and
+nothing else.
+
+## The generated actions
+
+Every endpoint we offer (`shared/billing.yaml`) gets one, written by
+`scripts/render.mjs` into its own `creates/<endpoint id>.js` and listed in the
+generated `index.js`. A new endpoint added to `shared/billing.yaml` becomes a
+new action at the next render, with no file to write by hand.
+
+Each action's name, the line under it and its field help come from
+`shared/actions.yaml`, the same file Activepieces and Mastra read, because the
+spec's own text is written for the API docs. Whatever that file leaves out comes
+from the spec: the summary in Title Case for the name, the description's first
+paragraph for the line under it. Other actions read by their display names
+(Create Batch Job), fields by their form labels (Cursor). The noun Zapier builds
+its sentences from is the last word of the action's name.
+
+Fields come one per query parameter, path parameter and body property, in that
+order. Zapier has no separate binding for a path parameter, so the user fills
+`job_id` like any other field, and the client refuses to send an empty one
+rather than let `/jobs/{job_id}` collapse into `/jobs/`, which lists every job
+and succeeds. The type follows the spec: an integer is a number field, a boolean
+a checkbox, an enum a dropdown, a list of strings a line item field, any other
+list or object a text box the client parses as JSON before sending, and
+`css_extractor`, `js_instructions`, `extract_fields` and `json_response`
+(`text_fields` in `vars.yaml`) text boxes because their values run long. No
+field carries a default. Zapier sends a pre-filled default whether or not the
+user ever opened the field, and `js_render=false` arriving beside `mode=auto` is
+a 400 REQS004 from the API, which is exactly the collision the legacy actions
+worked around by deleting those two fields before sending.
+
+The key goes in the `X-API-Key` header for every endpoint that takes it there,
+and as the `apikey` query parameter for Fetch Page and Extract Structured Data,
+which take only that. `scripts/render.mjs` reads the placement, the method, the
+path, the server and the field list from the published spec, so no URL and no
+key placement is written out anywhere in this host.
+
+All of them go through `common/client.js`, which is hand-written. It builds the
+request from the descriptor each action carries, sends the
+`X-ZenRows-Client: zapier` header, waits as long as `shared/vars.yaml` says to,
+and turns the answer into the single object Zapier shows as a step's output: a
+JSON object as it is, NDJSON as a list, a file stashed with `z.stashFile` and
+returned as `file`, and anything else under `data`. The API labels some JSON
+`text/plain`, an Extract result among them, so text that parses as JSON is
+parsed rather than handed to the next step as a string nobody can map. An
+API failure is rewritten
+as `Zenrows error <code> (HTTP <status>): <detail>` plus, for the codes where
+Zapier changes the answer, what to do about it in Zapier.
+
+## The trigger
+
+`triggers/job_finished.js` is hand-written, and it is what lets a Zap start
+from Zenrows instead of only sitting in the middle of one. It is a polling
+trigger. Zapier calls its `perform` on a schedule and starts a Zap for every
+item whose `id` it has not seen before.
+
+`perform` reads one page of `GET /jobs` with `limit=100`, keeps the jobs whose
+`latest_run.status` is `completed`, `failed` or `stopped`, emits one item per
+job with `id` set to `latest_run.run_id`, and sorts them by
+`latest_run.updated_at`, newest first. The id is the run's and not the job's
+because a scheduled job keeps its `job_id` and gets a fresh `run_id` on every
+run, which is what makes its second run start the Zap as well. The sort is ours
+because the API orders `/jobs` by when each job was created, not by when its
+latest run ended, and Zapier reads the first item as the newest.
+
+That same ordering is the trigger's limitation, and the file says so. A run
+that ends on a job older than the 100 newest never reaches Zapier. An account
+with fewer than 100 jobs is unaffected. Paging to the end would read every job
+on the account on every poll, so what fixes it is an order by run completion in
+the API.
+
+`scripts/render.mjs` lists the folder rather than a roster, so a second trigger
+is one new file and no change to the render. Nothing generates a trigger's
+`sample`, so `scripts/test.mjs` asserts that each one carries it.
+
+## Naming, and Zapier's requirement 1.7
+
+Zapier's publishing requirements ask that an app's user-facing text not describe
+scraping. Requirement 1.7 is why the generated action for the Fetch endpoint is
+called **Fetch Page** and not Scrape URL, which is what Activepieces calls the
+same endpoint. That name is `fetch_action_name` in `vars.yaml`, and it is also
+what `shared/actions.yaml`'s `{{tool:fetch}}` reads as here, so one setting
+moves the name everywhere it appears. Every other generated name comes from
+`shared/actions.yaml`, and none of them uses the word today.
+
+There is no render-time check on the term. The spec's summary for
+`get_batch_task_content` contains it, and the test suite blanks
+`shared/actions.yaml` in several cases, so a throw would fail `npm test` instead
+of catching a real slip. The three legacy actions still carry "Scraping a URL"
+in their labels, and they stay that way because they are hidden and because
+nothing in them may change.
+
+## What the generated actions do not carry
+
+The legacy actions had three things the generated ones do not.
+
+There is no **Headers** field. `shared/endpoints.yaml` does not list
+`custom_headers` among Fetch's parameters, so no host offers it, and a field
+that is not in the shared slice is not something this host adds on its own.
+
+There is no `autoparse`. Extract is its successor, and Extract Structured Data
+reaches it through `extract=auto`.
+
+The generated actions send no `from_zapier: 'true'` header. They send
+`X-ZenRows-Client: zapier` instead, the header every host in this repo sends.
+Anything counting `from_zapier` sees the three legacy actions and nothing else,
+so traffic from this app will look like it is falling off unless whatever counts
+it learns the new header.
+
+One behaviour is deliberately not reproduced. The legacy actions deleted
+`premium_proxy` and `js_render` from the request whenever Adaptive Stealth Mode
+was on, because `mode=auto` beside either is a 400 REQS004. The generated
+actions send what the user filled in and let the API answer, so the user reads
+the API's own error naming the combination rather than silently getting a
+different request from the one the Zap describes.
+
+## Known gaps before this is published
+
+The generated actions have no `outputFields`. A sample already teaches Zapier
+the field names, and the type an action returns changes with what the caller
+sends, so a declaration would add a claim that cannot be derived safely. They do
+carry a `sample` each, from a real captured response trimmed to its field names
+in `scripts/samples/<endpoint id>.json`; `request_extract_domain` is the one
+without, because nothing has captured its response yet.
+
+The binary path has not been exercised against a live request. `z.stashFile` is
+reached when Fetch Page returns a PDF or a screenshot, when Extract Structured
+Data does, or when Get Batch Task Content returns a PDF, and none of those has
+run end to end yet.
+
+There is no `.zapierapprc`. The file carries the live app's id, and a rendered
+copy of it would let anyone who checked this repo out run `zapier push` straight
+at the production app. Whoever pushes runs `zapier link` first and picks the app
+themselves.
+
+## How it ships
+
+`app_version` in `vars.yaml` is the version Zapier stores the push under. There
+is no release-please entry for this host, because the app is not released from
+this repo, so bump that line in the same pull request that does the push.
+
+The push itself is a person's job, from `dist/zapier/`, after `zapier link`.
+Promoting a version and migrating users off the old one are Zapier's own
+commands and are not automated from here.

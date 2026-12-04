@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse as parseYaml } from "yaml";
-import { openapi, root } from "./lib.mjs";
+import { apiEndpoints, openapi, root } from "./lib.mjs";
 
 // Every tracked file (-z keeps non-ASCII names as they are), so catalogs at the
 // top of the repo (.claude-plugin/, …) come too. One deleted locally is left out.
@@ -473,6 +473,80 @@ test("a render script fills a template's variables and snippets", () => {
   const r = run(renders('export default ({ fill }) => ({ "note.txt": fill("{{host_full}}: {{< cost}}") });\n', { "shared/text/cost.md": "One credit.\n" }), tokenSpec, ["dist/piece/note.txt"]);
   assert.ok(r.ok, r.out);
   assert.equal(r.dist("dist/piece/note.txt"), "Piece: One credit.");
+});
+
+// Zapier writes one create per offered endpoint (platforms/zapier/scripts/render.mjs)
+// beside the three legacy creates, which are hidden and must not change.
+const zapierVars = (textFields) => ({
+  "platforms/zapier/vars.yaml": readFileSync(join(root, "platforms/zapier/vars.yaml"), "utf8").replace(/^text_fields: .*$/m, textFields),
+});
+const legacyZapierCreates = ["scrape_url", "scrape_url_html", "scrape_url_selectors"];
+test("a text_fields name no offered endpoint takes fails the Zapier render", fails(
+  zapierVars("text_fields: [nope]"),
+  'platforms/zapier/scripts/render.mjs: vars.yaml text_fields names "nope", but the API spec takes no "nope" in any endpoint we offer',
+));
+test("a legacy Zapier create the generated index.js lists but the host doesn't have fails the render", fails(
+  { "platforms/zapier/creates/scrape_url_html.js": null },
+  "platforms/zapier/scripts/render.mjs: index.js lists creates/scrape_url_html.js, but platforms/zapier/creates/ has no such file",
+));
+test("Zapier gets a create per offered endpoint, and index.js lists the hidden legacy ones too", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id);
+  const create = (id) => `dist/zapier/creates/${id}.js`;
+  const r = run({}, {}, ["dist/zapier/index.js", ...[...legacyZapierCreates, ...generated].map(create)]);
+  assert.ok(r.ok, r.out);
+  const index = r.dist("dist/zapier/index.js");
+  for (const id of generated) {
+    assert.ok(r.dist(create(id)), `${create(id)} is missing`);
+    assert.ok(index.includes(`require('./creates/${id}.js')`), index);
+  }
+  for (const id of legacyZapierCreates) {
+    assert.ok(r.dist(create(id)).includes("    hidden: true,"), `${create(id)} should be hidden`);
+    assert.ok(index.includes(`require('./creates/${id}.js')`), index);
+  }
+  assert.ok(r.dist(create("fetch")).includes('label: "Fetch Page"'), r.dist(create("fetch")));
+});
+// Each generated create ships a sample, so the Zap editor offers field names
+// before the action has ever run. The sample is a real production response,
+// trimmed, in platforms/zapier/scripts/samples/<id>.json. An endpoint we have no
+// captured response for is named here with why, and inventing one for it would
+// put made-up fields in front of whoever maps the action's output. This is where
+// the coverage lives rather than in the Zapier render, because the render runs
+// in every case above, two dozen of which use a stub spec whose endpoints have
+// no captured response at all.
+const zapierNoSample = { request_extract_domain: "no captured production response yet" };
+test("every generated Zapier create ships a sample, bar the ones named as having no capture", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id);
+  const create = (id) => `dist/zapier/creates/${id}.js`;
+  const r = run({}, {}, generated.map(create));
+  assert.ok(r.ok, r.out);
+  for (const id of generated) {
+    const declared = r.dist(create(id)).includes("\n    sample: ");
+    if (id in zapierNoSample) assert.ok(!declared, `${create(id)} declares a sample, but zapierNoSample excuses it: ${zapierNoSample[id]}`);
+    else assert.ok(declared, `${create(id)} declares no sample; add platforms/zapier/scripts/samples/${id}.json, or name it in zapierNoSample with why`);
+  }
+  for (const id of Object.keys(zapierNoSample)) {
+    assert.ok(generated.includes(id), `zapierNoSample names ${id}, which is not an endpoint we offer`);
+  }
+});
+
+// A trigger is hand-written, one file per key in platforms/zapier/triggers/, and
+// platforms/zapier/scripts/render.mjs reads that folder rather than a list, so a
+// second trigger reaches index.js by existing. Nothing generates a sample for
+// one, so the coverage the generated creates get above has to be asserted here
+// too. A trigger with no sample leaves whoever maps its output no field names
+// until the Zap has run once.
+test("a second hand-written Zapier trigger reaches index.js with no render change, and every trigger ships a sample", () => {
+  const stub = "module.exports = {\n  display: { description: 'Triggers on a stub.', hidden: false, label: 'Stub Event' },\n  key: 'stub_event',\n  noun: 'Event',\n  operation: { type: 'polling', sample: { id: '1' }, perform: () => [] },\n};\n";
+  const own = readdirSync(join(root, "platforms/zapier/triggers")).filter((file) => file.endsWith(".js"));
+  const r = run({ "platforms/zapier/triggers/stub_event.js": stub }, {}, ["dist/zapier/index.js", ...own.map((file) => `dist/zapier/triggers/${file}`)]);
+  assert.ok(r.ok, r.out);
+  const index = r.dist("dist/zapier/index.js");
+  assert.ok(index.includes("require('./triggers/stub_event.js')"), index);
+  assert.ok(index.includes("[stubEventTrigger.key]: stubEventTrigger,"), index);
+  for (const file of own) {
+    assert.ok(index.includes(`require('./triggers/${file}')`), index);
+    assert.ok(r.dist(`dist/zapier/triggers/${file}`).includes("\n    sample: "), `dist/zapier/triggers/${file} declares no sample`);
+  }
 });
 
 // release-please rewrites each JSON file it bumps as JSON.stringify(…, null, 2), so
