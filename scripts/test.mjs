@@ -529,6 +529,26 @@ test("every generated Zapier create ships a sample, bar the ones named as having
   }
 });
 
+// A trigger is hand-written, one file per key in platforms/zapier/triggers/, and
+// platforms/zapier/scripts/render.mjs reads that folder rather than a list, so a
+// second trigger reaches index.js by existing. Nothing generates a sample for
+// one, so the coverage the generated creates get above has to be asserted here
+// too. A trigger with no sample leaves whoever maps its output no field names
+// until the Zap has run once.
+test("a second hand-written Zapier trigger reaches index.js with no render change, and every trigger ships a sample", () => {
+  const stub = "module.exports = {\n  display: { description: 'Triggers on a stub.', hidden: false, label: 'Stub Event' },\n  key: 'stub_event',\n  noun: 'Event',\n  operation: { type: 'polling', sample: { id: '1' }, perform: () => [] },\n};\n";
+  const own = readdirSync(join(root, "platforms/zapier/triggers")).filter((file) => file.endsWith(".js"));
+  const r = run({ "platforms/zapier/triggers/stub_event.js": stub }, {}, ["dist/zapier/index.js", ...own.map((file) => `dist/zapier/triggers/${file}`)]);
+  assert.ok(r.ok, r.out);
+  const index = r.dist("dist/zapier/index.js");
+  assert.ok(index.includes("require('./triggers/stub_event.js')"), index);
+  assert.ok(index.includes("[stubEventTrigger.key]: stubEventTrigger,"), index);
+  for (const file of own) {
+    assert.ok(index.includes(`require('./triggers/${file}')`), index);
+    assert.ok(r.dist(`dist/zapier/triggers/${file}`).includes("\n    sample: "), `dist/zapier/triggers/${file} declares no sample`);
+  }
+});
+
 // release-please rewrites each JSON file it bumps as JSON.stringify(…, null, 2), so
 // the render writes them that way too, and a release PR changes only the version.
 test("a JSON file release-please bumps renders in release-please's layout", () => {

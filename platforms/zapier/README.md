@@ -69,6 +69,32 @@ API failure is rewritten
 as `Zenrows error <code> (HTTP <status>): <detail>` plus, for the codes where
 Zapier changes the answer, what to do about it in Zapier.
 
+## The trigger
+
+`triggers/job_finished.js` is hand-written, and it is what lets a Zap start
+from Zenrows instead of only sitting in the middle of one. It is a polling
+trigger. Zapier calls its `perform` on a schedule and starts a Zap for every
+item whose `id` it has not seen before.
+
+`perform` reads one page of `GET /jobs` with `limit=100`, keeps the jobs whose
+`latest_run.status` is `completed`, `failed` or `stopped`, emits one item per
+job with `id` set to `latest_run.run_id`, and sorts them by
+`latest_run.updated_at`, newest first. The id is the run's and not the job's
+because a scheduled job keeps its `job_id` and gets a fresh `run_id` on every
+run, which is what makes its second run start the Zap as well. The sort is ours
+because the API orders `/jobs` by when each job was created, not by when its
+latest run ended, and Zapier reads the first item as the newest.
+
+That same ordering is the trigger's limitation, and the file says so. A run
+that ends on a job older than the 100 newest never reaches Zapier. An account
+with fewer than 100 jobs is unaffected. Paging to the end would read every job
+on the account on every poll, so what fixes it is an order by run completion in
+the API.
+
+`scripts/render.mjs` lists the folder rather than a roster, so a second trigger
+is one new file and no change to the render. Nothing generates a trigger's
+`sample`, so `scripts/test.mjs` asserts that each one carries it.
+
 ## Naming, and Zapier's requirement 1.7
 
 Zapier's publishing requirements ask that an app's user-facing text not describe
@@ -112,11 +138,12 @@ different request from the one the Zap describes.
 
 ## Known gaps before this is published
 
-The generated actions have no `sample` and no `outputFields`. The spec gives
-example requests, not example responses, so there is nothing to build them from
-that would not be invented, and an invented sample puts made-up field names in
-front of whoever maps this action's output into the next step. Real captured
-responses would fix this, one per endpoint.
+The generated actions have no `outputFields`. A sample already teaches Zapier
+the field names, and the type an action returns changes with what the caller
+sends, so a declaration would add a claim that cannot be derived safely. They do
+carry a `sample` each, from a real captured response trimmed to its field names
+in `scripts/samples/<endpoint id>.json`; `request_extract_domain` is the one
+without, because nothing has captured its response yet.
 
 The binary path has not been exercised against a live request. `z.stashFile` is
 reached when Fetch Page returns a PDF or a screenshot, when Extract Structured
