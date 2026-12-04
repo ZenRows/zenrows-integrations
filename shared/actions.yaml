@@ -44,6 +44,14 @@ actions:
     name: "Get Extract Domain Status"
     description: "Check how far a domain's preparation for Extract has got."
     ai: "Reads the preparation status of a domain submitted with {{tool:request_extract_domain}}. Branch on status: preparing, ready or failed. Safe to retry."
+  list_batch_jobs:
+    name: "List Batch Jobs"
+    description: "List the batch jobs on your account, newest first, with each job's latest run."
+    ai: "Lists the account's batch jobs, newest job first. Each one carries its latest run under latest_run, with that run's state in latest_run.status and its progress in latest_run.stats. Use it to find a job_id you weren't given, or to see every job at once; read one job you already know by id with {{tool:get_batch_job}}. Narrow it with {{field:status}} and {{field:type}}, and pass next_cursor back as {{field:cursor}} for the next page. Safe to retry."
+    props:
+      status: "Open means the job's first run still takes more URLs; closed means its list is final. Deleted never matches, because a deleted job disappears from this list. Leave it empty for every job."
+      type: "Regular jobs ran once, when they were created. Scheduled jobs run again on their schedule, each time as a new run."
+      limit: "How many jobs to return, 1 to 100. The default is 50."
   create_batch_job:
     name: "Create Batch Job"
     description: "Scrape many URLs in one job, now or on a schedule. Read the results later with {{tool:get_batch_job}} and {{tool:get_batch_results}}."

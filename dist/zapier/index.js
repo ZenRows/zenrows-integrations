@@ -9,6 +9,7 @@ const extractCreate = require('./creates/extract.js');
 const listExtractDomainsCreate = require('./creates/list_extract_domains.js');
 const requestExtractDomainCreate = require('./creates/request_extract_domain.js');
 const getExtractDomainStatusCreate = require('./creates/get_extract_domain_status.js');
+const listBatchJobsCreate = require('./creates/list_batch_jobs.js');
 const createBatchJobCreate = require('./creates/create_batch_job.js');
 const getBatchJobCreate = require('./creates/get_batch_job.js');
 const cancelBatchJobCreate = require('./creates/cancel_batch_job.js');
@@ -34,6 +35,7 @@ module.exports = {
     [listExtractDomainsCreate.key]: listExtractDomainsCreate,
     [requestExtractDomainCreate.key]: requestExtractDomainCreate,
     [getExtractDomainStatusCreate.key]: getExtractDomainStatusCreate,
+    [listBatchJobsCreate.key]: listBatchJobsCreate,
     [createBatchJobCreate.key]: createBatchJobCreate,
     [getBatchJobCreate.key]: getBatchJobCreate,
     [cancelBatchJobCreate.key]: cancelBatchJobCreate,
