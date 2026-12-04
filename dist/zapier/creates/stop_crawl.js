@@ -22,6 +22,11 @@ module.exports = {
         required: true,
       },
     ],
+    sample: {
+      crawl_id: "c_01M90QEGSDF4WS68KE14V0AFX4",
+      status: "completed",
+      finished_at: "2026-12-04T14:31:07.469851245Z",
+    },
     perform: perform,
   },
 };

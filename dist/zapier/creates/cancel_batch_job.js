@@ -22,6 +22,26 @@ module.exports = {
         required: true,
       },
     ],
+    sample: {
+      created_at: "2026-12-04T14:31:29.419739932Z",
+      job_id: "01M90QF8WBDX0WEC0WV26NJV5H",
+      last_batch_received: false,
+      run_id: "01M90QF8WB958W1NW1EGJ02XFK",
+      run_sequence: 1,
+      stats: {
+        completed: 0,
+        failed: 0,
+        spend: {
+          cost: 0,
+          credits: 0,
+        },
+        successful: 0,
+        total: 1,
+      },
+      status: "stopped",
+      trigger: "manual",
+      updated_at: "2026-12-04T14:31:29.699948983Z",
+    },
     perform: perform,
   },
 };

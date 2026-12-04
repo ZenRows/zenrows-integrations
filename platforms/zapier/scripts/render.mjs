@@ -5,7 +5,7 @@
 // npm run render runs this. shared/actions.yaml gives the wording Zapier shows
 // (the same file Activepieces and Mastra read); what it leaves out comes from
 // the spec.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 // The creates the app had before this repo generated any. index.js lists them
 // by name rather than scanning the folder, because Zapier bundles the app from
@@ -44,6 +44,30 @@ function js(value, indent) {
   }
   return JSON.stringify(value);
 }
+
+// The sample Zapier's editor offers as this action's output before a Zap has
+// ever run it, from samples/<id>.json: a real production response, trimmed to
+// its field names. They live under scripts/, which scripts/lib.mjs reserves, so
+// they are read here and never ship into dist/zapier/.
+//
+// An endpoint with no captured response has no file and gets no sample, rather
+// than throwing: two dozen cases in scripts/test.mjs render the whole repo
+// against a stub spec, whose endpoints have no captured response at all, so a
+// throw here would fail those rather than catch a real slip. The coverage guard
+// is a case in that file instead.
+const sampleFor = (id) => {
+  const file = new URL(`./samples/${id}.json`, import.meta.url);
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+};
+
+// outputFields only where the whole response is one string under data, the shape
+// creates/scrape_url_html.js already declares by hand. That key and that type are
+// the client's, not the scraped page's, so they cannot go stale. Anything richer
+// names fields that belong to the target site or to a set the API can grow, and
+// Zapier's D024 holds the sample to every field declared here, so each entry is
+// surface to get wrong. download_crawl is out on the same rule: its data is an
+// array, and calling it a string would be false.
+const dataString = (sample) => sample !== undefined && Object.keys(sample).length === 1 && typeof sample.data === "string";
 
 // One input field per query, path or body property. Zapier has no separate
 // binding for path parameters, so the user fills them like any other field.
@@ -131,9 +155,12 @@ export default function render({ apiEndpoints, fill, values }) {
     // is the last word of the label rather than the whole of it.
     const noun = actionLabel.split(/\s+/).filter(Boolean).pop();
     if (!noun) throw new Error(`${where}: ${e.id} has no name to take a noun from`);
-    // No sample and no outputFields, because the spec describes example
-    // requests rather than example responses, and inventing one would put
-    // made-up fields in front of whoever maps this action's output.
+    const sample = sampleFor(e.id);
+    const body = [`inputFields: ${js(inputFields, 4)},`];
+    if (sample !== undefined) body.push(`sample: ${js(sample, 4)},`);
+    if (dataString(sample)) body.push(`outputFields: ${js([{ key: "data", label: label("data"), type: "string" }], 4)},`);
+    body.push("perform: perform,");
+
     files[`creates/${e.id}.js`] = `${header}const { zenrowsClient } = require('../common/client');
 
 const perform = (z, bundle) => zenrowsClient.callOperation(z, bundle, ${str(operation)});
@@ -143,9 +170,7 @@ module.exports = {
   key: ${str(e.id)},
   noun: ${str(noun)},
   operation: {
-    inputFields: ${js(inputFields, 4)},
-    perform: perform,
-  },
+${body.map((line) => `    ${line}\n`).join("")}  },
 };
 `;
   }

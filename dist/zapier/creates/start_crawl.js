@@ -73,6 +73,25 @@ module.exports = {
         required: false,
       },
     ],
+    sample: {
+      crawl_id: "c_01M90QDK7HVBVSVR9TD3P767GK",
+      status: "running",
+      url: "https://example.com/",
+      max_items: 100,
+      max_pages: 3,
+      include_patterns: [],
+      exclude_patterns: [],
+      discovery: [
+        "links",
+      ],
+      coverage: {
+        pages_fetched: 0,
+        pages_failed: 0,
+        items_found: 0,
+      },
+      duplicates_removed: 0,
+      created_at: "2026-12-04T14:30:34.852310466Z",
+    },
     perform: perform,
   },
 };

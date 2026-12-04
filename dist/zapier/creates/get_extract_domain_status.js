@@ -22,6 +22,19 @@ module.exports = {
         required: true,
       },
     ],
+    sample: {
+      domain: "adorama.com",
+      status: "ready",
+      state: "ready",
+      roles: [
+        {
+          role: "detail",
+          status: "ready",
+        },
+      ],
+      submitted_at: "2026-11-03T00:17:44.611595Z",
+      updated_at: "2026-11-03T00:18:28.636857Z",
+    },
     perform: perform,
   },
 };

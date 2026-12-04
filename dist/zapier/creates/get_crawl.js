@@ -36,6 +36,41 @@ module.exports = {
         required: true,
       },
     ],
+    sample: {
+      crawl_id: "c_01M90QFJH8X8C8FZRCXBF833RQ",
+      status: "completed",
+      stop_reason: "max_pages",
+      url: "https://www.iana.org/",
+      max_items: 100,
+      max_pages: 3,
+      include_patterns: [],
+      exclude_patterns: [],
+      output_format: "html",
+      discovery: [
+        "links",
+      ],
+      coverage: {
+        pages_fetched: 3,
+        pages_failed: 0,
+        items_found: 2,
+      },
+      duplicates_removed: 0,
+      created_at: "2026-12-04T14:31:39.612016521Z",
+      finished_at: "2026-12-04T14:31:44.501010454Z",
+      results: [
+        {
+          url: "https://www.iana.org/about",
+          content_status: "fetched",
+          content_url: "/v1/crawls/c_01M90QFJH8X8C8FZRCXBF833RQ/contents/ct_26636b95bfa414baf5d7db22450fa53d",
+        },
+        {
+          url: "https://www.iana.org/domains",
+          content_status: "fetched",
+          content_url: "/v1/crawls/c_01M90QFJH8X8C8FZRCXBF833RQ/contents/ct_f8a966d7a27174e9b44711ffcc030c2f",
+        },
+      ],
+      next_cursor: null,
+    },
     perform: perform,
   },
 };

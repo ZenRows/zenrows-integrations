@@ -505,6 +505,29 @@ test("Zapier gets a create per offered endpoint, and index.js lists the hidden l
   }
   assert.ok(r.dist(create("fetch")).includes('label: "Fetch Page"'), r.dist(create("fetch")));
 });
+// Each generated create ships a sample, so the Zap editor offers field names
+// before the action has ever run. The sample is a real production response,
+// trimmed, in platforms/zapier/scripts/samples/<id>.json. An endpoint we have no
+// captured response for is named here with why, and inventing one for it would
+// put made-up fields in front of whoever maps the action's output. This is where
+// the coverage lives rather than in the Zapier render, because the render runs
+// in every case above, two dozen of which use a stub spec whose endpoints have
+// no captured response at all.
+const zapierNoSample = { request_extract_domain: "no captured production response yet" };
+test("every generated Zapier create ships a sample, bar the ones named as having no capture", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id);
+  const create = (id) => `dist/zapier/creates/${id}.js`;
+  const r = run({}, {}, generated.map(create));
+  assert.ok(r.ok, r.out);
+  for (const id of generated) {
+    const declared = r.dist(create(id)).includes("\n    sample: ");
+    if (id in zapierNoSample) assert.ok(!declared, `${create(id)} declares a sample, but zapierNoSample excuses it: ${zapierNoSample[id]}`);
+    else assert.ok(declared, `${create(id)} declares no sample; add platforms/zapier/scripts/samples/${id}.json, or name it in zapierNoSample with why`);
+  }
+  for (const id of Object.keys(zapierNoSample)) {
+    assert.ok(generated.includes(id), `zapierNoSample names ${id}, which is not an endpoint we offer`);
+  }
+});
 
 // release-please rewrites each JSON file it bumps as JSON.stringify(…, null, 2), so
 // the render writes them that way too, and a release PR changes only the version.

@@ -58,6 +58,30 @@ module.exports = {
         required: true,
       },
     ],
+    sample: {
+      results: [
+        {
+          created_at: "2026-12-04T14:30:34.101397798Z",
+          result_url: "https://conveyor-prod-results-819383982523.s3.us-east-1.amazonaws.com/jobs/01M90QDJVNWZHCPMN4EW1V93VF/runs/01M90QDJVNE3TDYABJM49GWVJK/tasks/01M90QDJVNDTN23HM3DCMV8B4G.html?…",
+          run_id: "01M90QDJVNE3TDYABJM49GWVJK",
+          status: "successful",
+          task_id: "01M90QDJVNDTN23HM3DCMV8B4G",
+          type: "html",
+          updated_at: "2026-12-04T14:30:35.019386393Z",
+          url: "https://example.com/",
+        },
+        {
+          created_at: "2026-12-04T14:30:34.101397798Z",
+          result_url: "https://conveyor-prod-results-819383982523.s3.us-east-1.amazonaws.com/jobs/01M90QDJVNWZHCPMN4EW1V93VF/runs/01M90QDJVNE3TDYABJM49GWVJK/tasks/01M90QDJVNN1FXNM88Z4MWCNJQ.html?…",
+          run_id: "01M90QDJVNE3TDYABJM49GWVJK",
+          status: "successful",
+          task_id: "01M90QDJVNN1FXNM88Z4MWCNJQ",
+          type: "html",
+          updated_at: "2026-12-04T14:30:35.104171831Z",
+          url: "https://httpbin.io/anything",
+        },
+      ],
+    },
     perform: perform,
   },
 };

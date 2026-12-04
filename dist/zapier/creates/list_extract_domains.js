@@ -14,6 +14,24 @@ module.exports = {
   noun: "Domains",
   operation: {
     inputFields: [],
+    sample: {
+      domains: [
+        {
+          domain: "2ndstreet.jp",
+          verticals: [
+            "Shopping",
+          ],
+          warm: true,
+        },
+        {
+          domain: "808ball16.com",
+          verticals: [
+            "Sports",
+          ],
+          warm: true,
+        },
+      ],
+    },
     perform: perform,
   },
 };
