@@ -39,13 +39,6 @@ module.exports = {
     sample: {
       data: "<!doctype html><html><head><title>About us</title><meta charset=utf-8><meta content=\"text/html; charset=utf-8\" http-equiv=Content-type><meta…",
     },
-    outputFields: [
-      {
-        key: "data",
-        label: "Data",
-        type: "string",
-      },
-    ],
     perform: perform,
   },
 };

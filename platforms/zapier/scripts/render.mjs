@@ -60,14 +60,15 @@ const sampleFor = (id) => {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
 };
 
-// outputFields only where the whole response is one string under data, the shape
-// creates/scrape_url_html.js already declares by hand. That key and that type are
-// the client's, not the scraped page's, so they cannot go stale. Anything richer
-// names fields that belong to the target site or to a set the API can grow, and
-// Zapier's D024 holds the sample to every field declared here, so each entry is
-// surface to get wrong. download_crawl is out on the same rule: its data is an
-// array, and calling it a string would be false.
-const dataString = (sample) => sample !== undefined && Object.keys(sample).length === 1 && typeof sample.data === "string";
+// No outputFields on a generated create. A sample already teaches Zapier the
+// field names, so the declaration only adds a label and a type claim, and the
+// type cannot be derived safely: what an action returns changes with what the
+// caller sends. fetch takes response_type, json_response and outputs, so the
+// same action answers with a file or a JSON object rather than a string, and
+// get_batch_task_content returns whatever the job's zenrows_params produced.
+// Zapier's D024 holds the sample to every field declared here, so a wrong entry
+// is worse than none. creates/scrape_url_html.js keeps its own by hand because
+// it is not generated and takes none of those fields.
 
 // One input field per query, path or body property. Zapier has no separate
 // binding for path parameters, so the user fills them like any other field.
@@ -158,7 +159,6 @@ export default function render({ apiEndpoints, fill, values }) {
     const sample = sampleFor(e.id);
     const body = [`inputFields: ${js(inputFields, 4)},`];
     if (sample !== undefined) body.push(`sample: ${js(sample, 4)},`);
-    if (dataString(sample)) body.push(`outputFields: ${js([{ key: "data", label: label("data"), type: "string" }], 4)},`);
     body.push("perform: perform,");
 
     files[`creates/${e.id}.js`] = `${header}const { zenrowsClient } = require('../common/client');
