@@ -54,7 +54,7 @@ const perform = async (z, bundle) => {
 
 module.exports = {
   display: {
-    description: "Triggers when a batch job's run ends, whether it completed, failed or was stopped. A scheduled job triggers again on each run.",
+    description: "Triggers when a batch job's run ends (completed, failed or stopped). A scheduled job triggers again on each run. Only your 100 most recently created jobs are watched.",
     hidden: false,
     label: 'Batch Job Finished',
   },
