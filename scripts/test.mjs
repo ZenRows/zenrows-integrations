@@ -133,6 +133,20 @@ test("an upload: link Slack can't show fails", () => {
     fails({ "platforms/copilot/vars.yaml": vars + upload }, "copilot: vars.yaml upload: must be false")();
   }
 });
+test("approval: true or false passes", () => {
+  passes({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval: true\n" })();
+  passes({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval: false\n" })();
+});
+test("an approval: that isn't true or false fails", () => {
+  fails({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval: yes\n" }, 'piece: vars.yaml approval: is "yes", expected true or false')();
+  fails({ ...piece, "platforms/piece/vars.yaml": 'host_full: Piece\nkind: code\napproval: "true"\n' }, 'piece: vars.yaml approval: is "true", expected true or false')();
+  fails({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval:\n" }, "piece: vars.yaml approval: is null, expected true or false")();
+});
+test("a misspelt approval: fails", () => {
+  for (const key of ["aproval", "approve", "approvals", "require_approval"]) {
+    fails({ ...piece, "platforms/piece/vars.yaml": `host_full: Piece\nkind: code\n${key}: true\n` }, `piece: vars.yaml has ${key}:, did you mean approval:?`)();
+  }
+});
 test("an unknown kind fails", () => {
   fails({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: Code\n" }, 'platforms/piece/vars.yaml: kind is "Code"')();
   fails({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: [code]\n" }, 'platforms/piece/vars.yaml: kind is ["code"]')();
