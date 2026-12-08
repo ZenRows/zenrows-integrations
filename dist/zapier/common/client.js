@@ -185,6 +185,9 @@ async function callOperation(z, bundle, operation) {
     },
     params: buildParams(operation, values, apiKey),
     timeout: TIMEOUT_MS,
+    // Core throws on 4xx and 5xx from inside z.request unless this is set, which
+    // would leave the payload below unread and every hint under ERROR_HINTS unused.
+    skipThrowForStatus: true,
     ...(body ? { body } : {}),
     ...(operation.binary ? { raw: true } : {}),
   });
