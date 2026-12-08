@@ -50,8 +50,7 @@ const perform = async (z, bundle) => {
   return z.request(options).then((response) => {
     response.throwForStatus();
 
-    const contentType =
-      (response.headers && response.headers['content-type']) || '';
+    const contentType = response.getHeader('content-type') || '';
 
     const isJson = contentType.indexOf('application/json') !== -1;
 
