@@ -513,7 +513,7 @@ test("Zapier gets a create per offered endpoint, and index.js lists the hidden l
 // the coverage lives rather than in the Zapier render, because the render runs
 // in every case above, two dozen of which use a stub spec whose endpoints have
 // no captured response at all.
-const zapierNoSample = { request_extract_domain: "no captured production response yet" };
+const zapierNoSample = {};
 test("every generated Zapier create ships a sample, bar the ones named as having no capture", () => {
   const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id);
   const create = (id) => `dist/zapier/creates/${id}.js`;
