@@ -28,34 +28,50 @@ mkdir -p "$app"
 cp -R "$repo/dist/zapier/." "$app/"
 (cd "$app" && npm install --silent --no-audit --no-fund --no-package-lock >/dev/null)
 
-out="$(cd "$app" && npx --yes --package="zapier-platform-cli@$cli" zapier-platform validate -f json)"
+# A failed call is not a pass. Their server is the only place Publishing Tasks
+# come from, so a run that could not reach it has checked nothing.
+if ! out="$(cd "$app" && npx --yes --package="zapier-platform-cli@$cli" zapier-platform validate -f json)"; then
+  echo "zapier-platform validate did not finish, so the checks never ran." >&2
+  exit 1
+fi
 
 printf '%s' "$out" | node -e '
-// validate -f json writes the structural errors and then the checks, as two
-// JSON documents one after the other, so neither JSON.parse nor a line reader
-// takes the pair.
+// validate -f json writes three JSON documents one after another, which neither
+// JSON.parse nor a line reader takes: the structural result, the checks, and a
+// legend naming what each category costs. Parsing is left to JSON.parse a line
+// at a time, so a brace inside a description is its problem rather than ours,
+// and anything written that is not JSON is caught rather than passed over.
 const text = require("fs").readFileSync(0, "utf8");
 const docs = [];
-for (let at = 0; at < text.length; ) {
-  const rest = text.slice(at);
-  const start = rest.search(/[[{]/);
-  if (start < 0) break;
-  let depth = 0, end = -1;
-  for (let i = start; i < rest.length; i += 1) {
-    if (rest[i] === "[" || rest[i] === "{") depth += 1;
-    else if (rest[i] === "]" || rest[i] === "}") { depth -= 1; if (depth === 0) { end = i; break; } }
-  }
-  if (end < 0) break;
-  docs.push(JSON.parse(rest.slice(start, end + 1)));
-  at += end + 1;
+let buffer = "";
+for (const line of text.split("\n")) {
+  buffer += `${line}\n`;
+  try {
+    docs.push(JSON.parse(buffer));
+    buffer = "";
+  } catch {}
 }
-const found = docs.flat();
-const blocking = found.filter((f) => f.Category === "Errors" || f.Category === "Publishing Tasks");
-const warnings = found.filter((f) => f.Category === "Warnings");
+const stop = (why) => { console.error(`❌ ${why}`); process.exit(1); };
+if (buffer.trim()) stop(`validate wrote something that is not JSON: ${buffer.trim().slice(0, 200)}`);
+if (!docs.length || !Array.isArray(docs[0])) stop("validate wrote no structural result");
+
+// The legend is written by the pass that calls Zapier, and that call is the
+// only place a Publishing Task comes from. A failed call leaves the structural
+// result alone behind, and reading that as a clean run would skip every
+// Publishing Task without anybody noticing, so its absence fails this.
+const isLegend = (doc) => Array.isArray(doc) && doc.length > 0 && doc.every((row) => typeof row[""] === "string");
+if (!docs.some(isLegend)) stop("validate wrote no category legend, so the checks against Zapier never ran");
+
+const structural = docs[0];
+const checks = docs.slice(1).find((doc) => !isLegend(doc) && Array.isArray(doc) && doc.every((row) => typeof row.Category === "string")) ?? [];
+for (const problem of structural) console.error(`❌ structural: ${JSON.stringify(problem)}`);
+const blocking = checks.filter((f) => f.Category === "Errors" || f.Category === "Publishing Tasks");
+const warnings = checks.filter((f) => f.Category === "Warnings");
 for (const f of blocking) console.error(`❌ ${f.Category}: ${f.Method} ${f.Description}`);
 if (warnings.length) console.log(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}, which Zapier reviews by hand and this check does not fail on.`);
-if (blocking.length) {
-  console.error(`\n${blocking.length} check${blocking.length === 1 ? "" : "s"} Zapier blocks on. Errors stop a push, Publishing Tasks stop a promotion.`);
+const bad = structural.length + blocking.length;
+if (bad) {
+  console.error(`\n${bad} thing${bad === 1 ? "" : "s"} Zapier blocks on. Errors stop a push, Publishing Tasks stop a promotion.`);
   process.exit(1);
 }
 console.log("Zapier blocks on nothing in dist/zapier.");
