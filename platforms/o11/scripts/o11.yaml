@@ -30,6 +30,15 @@ listings:
 
 # Not part of the listing. The reason every operation we don't offer gets:
 excludedReason: Not offered on o11.
+# Every endpoint priced per credit sends include=credits: the API then answers in JSON
+# with the credits it billed in a credits field, which the meter reads. o11 always sends
+# a required parameter whose only allowed value is its default.
+creditsParam:
+  name: include
+  value: credits
+  description: >-
+    Always credits on o11: the response is JSON with the usual body in content, its
+    encoding, and the credits the call used in credits.
 # What render.mjs gives each endpoint, by its billing kind in shared/billing.yaml:
 prices:
   per_credit:
@@ -39,19 +48,19 @@ prices:
       currency: USD
       chargeOn: success
       unit: credit
-      meter: { kind: response_usage }
+      meter: { kind: response_usage, responsePath: credits }
       maximumMicros: # render.mjs: credit_price_micros × request_max_credits
       evidence:
         url: https://docs.zenrows.com/first-steps/agentic-payments#pricing
         observedAt: {{observed_at}}
         note: >-
           Credits per successful request: {{< credit-weights}}; {{< extract-no-credits}}.
-          Each response reports the credits it used in the X-Request-Credits header. The
-          public pay-as-you-go rate is {{< credit-price}}.
+          With include=credits, each response reports the credits it used in its credits
+          field. The agent pay-as-you-go rate is {{< credit-price}}.
     priceTerms:
       details: >-
-        Metered from the X-Request-Credits response header: the credits the request used,
-        times the per-credit price; {{< failed-not-billed}}, but {{< target-gone-billed}}.
+        Metered from the credits field of the response (include=credits): the credits the
+        request used, times the per-credit price; {{< failed-not-billed}}, but {{< target-gone-billed}}.
   after_run:
     price:
       kind: unresolved
