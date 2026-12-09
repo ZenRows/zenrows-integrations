@@ -91,6 +91,13 @@ listings:
               allowed_status_codes:
                 type: string
                 description: Comma-separated status codes whose body should be returned instead of raising an error, for example `404,500`.
+              include:
+                type: string
+                enum:
+                  - credits
+                examples:
+                  - credits
+                description: 'Comma-separated list of extra keys to return next to the page, in one JSON object. Today it takes one value, `credits`: the response becomes `{"content": ..., "encoding": ..., "credits": N}` (schema `IncludeCreditsResponse`). `content` is the body you get without `include`, always as a string, also when that body is JSON (`extract`, `css_extractor`, `outputs`, `json_response`), so parse it yourself. `encoding` is `utf8`, or `base64` for a binary body such as a screenshot or `response_type=pdf`. `credits` is what the call was billed, the same value as the `X-Request-Credits` header. Only a 2xx response is wrapped: errors keep `application/problem+json`. The response size limit of your plan applies to the body before it is wrapped.'
             required:
               - url
         effect: read
@@ -98,6 +105,7 @@ listings:
           queryParams:
             url: https://www.scrapingcourse.com/ecommerce/
             proxy_country: us
+            include: credits
         price:
           kind: per_unit
           priceMicros: 500
@@ -1045,7 +1053,7 @@ listings:
       sources:
         - kind: openapi
           reference: https://www.zenrows.com/openapi.json
-          sha256: d7104d63f95e142b0d92249e70b8ada638c3706ab975a2af8c2c5cf24719efcd
+          sha256: b8a16754aa96f6f8c2b058a759d3bd5c9131dd6f2f891b459d8995f7e8473317
           observedAt: 2026-11-13T09:00:00Z
       included:
         - endpointId: fetch
