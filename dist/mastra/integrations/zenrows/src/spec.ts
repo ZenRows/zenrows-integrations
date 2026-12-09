@@ -10,7 +10,7 @@ export const DEFAULT_TIMEOUT = 180000;
 // What each response status of a fetch means, keyed by status.
 export const RESPONSES: Record<string, string> = {
   '200':
-    "The target's content, in the shape the request asked for: HTML by default, Markdown or plaintext with `response_type`, a PDF or PNG/JPEG binary for `response_type=pdf` and the screenshot parameters, and JSON for `extract`, `css_extractor`, `autoparse` or `json_response`.",
+    "The target's content, in the shape the request asked for: HTML by default, Markdown or plaintext with `response_type`, a PDF or PNG/JPEG binary for `response_type=pdf` and the screenshot parameters, and JSON for `extract`, `css_extractor`, `autoparse` or `json_response`. With `include=credits`, any of these comes back as `application/json` in the `IncludeCreditsResponse` shape, with the credits the call was billed.",
   '400':
     '`REQS004`: the request is malformed, or a parameter combination is not allowed. The combinations Fetch rejects: `mode=auto` with `js_render` or `premium_proxy`; `proxy_country` alone or with only `js_render`; `json_response`, `js_instructions` or `screenshot` without `js_render=true` or `mode=auto`; `response_type=pdf` without `js_render=true`; `response_type` (any value) with `outputs`.',
   '401': 'The API key is missing or invalid.',

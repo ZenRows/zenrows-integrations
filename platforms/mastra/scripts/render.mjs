@@ -50,6 +50,7 @@ const tools = {
             session_id: "a sticky IP across calls is not something one tool call can use",
             original_status: "a non-2xx status would be thrown as an error and the page lost",
             allowed_status_codes: "it charges for error pages and returns them as if they were the page",
+            include: "it turns the answer into a JSON envelope with the credits billed, and the tool's content is the page",
         },
     },
     extract: {
