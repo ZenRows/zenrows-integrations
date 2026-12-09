@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse as parseYaml } from "yaml";
@@ -566,6 +567,139 @@ test("nothing the Zapier render writes uses the term requirement 1.7 rules out",
     const found = r.dist(path).match(/scrap\w*/i);
     assert.equal(found, null, `${path} uses "${found && found[0]}", which Zapier's requirement 1.7 rules out`);
   }
+});
+
+// Everything above drives the render. These drive what the built app runs at a
+// customer's request: the trigger's two paths and the client's shaping of a
+// response, loaded out of dist/zapier as Zapier uploads it. The pre-commit hook
+// keeps dist/ in step with its sources and "the repo as it is passes" renders
+// again, so the built file is what ships.
+const built = (path) => createRequire(import.meta.url)(join(root, "dist/zapier", path));
+
+// A response in the shape zapier-platform-core hands user code: headers is a
+// Headers instance, so it answers get() and returns undefined to indexing, and
+// getHeader reads it. The three legacy creates read the content type through
+// getHeader for that reason.
+const reply = (body, { status = 200, type = "application/json" } = {}) => {
+  const header = (name) => (String(name).toLowerCase() === "content-type" ? type : undefined);
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  return {
+    status,
+    headers: { get: header },
+    getHeader: header,
+    content: text,
+    json: typeof body === "string" ? undefined : body,
+    // An operation marked binary reads the body once, through these rather
+    // than through content.
+    text: async () => text,
+    buffer: async () => Buffer.from(text),
+    throwForStatus() {
+      if (status >= 400) throw new Error(`Zapier's own summary of HTTP ${status}`);
+    },
+  };
+};
+
+const stubZ = (responder) => {
+  const calls = [];
+  return { calls, request: async (options) => (calls.push(options), responder(options)) };
+};
+
+const bundle = (inputData = {}) => ({ inputData, authData: { apikey: "test-key" } });
+
+// A job as GET /jobs lists it. latestRun false is a job that has never run,
+// which the API returns as a null latest_run.
+const job = (id, status, updatedAt, { noRun = false, neverRan = false } = {}) => ({
+  job_id: `job_${id}`,
+  status: "closed",
+  latest_run: neverRan ? null : { run_id: noRun ? undefined : `run_${id}`, status, updated_at: updatedAt },
+});
+
+const trigger = () => built("triggers/job_finished.js").operation.perform;
+
+test("the Zapier trigger emits a run only once it has ended, keyed on the run and newest first", async () => {
+  const page = {
+    jobs: [
+      job("a", "completed", "2026-12-01T10:00:00Z"),
+      job("b", "running", "2026-12-01T11:00:00Z"),
+      job("c", "completed", "2026-12-01T09:00:00Z", { noRun: true }),
+      job("d", "failed", "2026-12-01T12:00:00Z"),
+      job("e", "completed", "2026-12-01T13:00:00Z", { neverRan: true }),
+    ],
+  };
+  const z = stubZ(() => reply(page));
+  const items = await trigger()(z, bundle());
+  // b is still running, c has no run to key on, e has never run.
+  assert.deepEqual(
+    items.map((item) => item.id),
+    ["run_d", "run_a"],
+    "a run that has not ended, one with no run id and a job that never ran all stay out, and what is left is newest first",
+  );
+  assert.equal(items[0].job_id, "job_d", "the item carries its job, keyed on the run");
+});
+
+test("the Zapier trigger reads the newest page when no job is named, and that one job when it is", async () => {
+  const page = stubZ(() => reply({ jobs: [job("a", "completed", "2026-12-01T10:00:00Z")] }));
+  await trigger()(page, bundle());
+  assert.ok(page.calls[0].url.endsWith("/jobs"), page.calls[0].url);
+  assert.equal(page.calls[0].params.limit, "100", "the page asks for the largest page the API serves");
+
+  const named = stubZ(() => reply(job("x", "completed", "2026-12-01T13:00:00Z")));
+  const items = await trigger()(named, bundle({ job_id: "job_x" }));
+  assert.ok(named.calls[0].url.endsWith("/jobs/job_x"), named.calls[0].url);
+  assert.equal(named.calls[0].params.limit, undefined, "naming a job drops the page's limit");
+  assert.deepEqual(items.map((item) => item.id), ["run_x"]);
+});
+
+test("the Zapier trigger emits nothing rather than a broken item", async () => {
+  const cases = {
+    "an empty page": [bundle(), { jobs: [] }],
+    "a page the API answered without a list": [bundle(), {}],
+    "a named job whose run has not ended": [bundle({ job_id: "job_y" }), job("y", "running", "2026-12-01T13:00:00Z")],
+    "a named job answered with a body that is not a job": [bundle({ job_id: "job_z" }), {}],
+  };
+  for (const [what, [where, body]] of Object.entries(cases)) {
+    assert.deepEqual(await trigger()(stubZ(() => reply(body)), where), [], what);
+  }
+});
+
+test("the Zapier client shapes a response by what the endpoint returns", async () => {
+  const object = { job_id: "job_a", status: "closed" };
+  assert.deepEqual(
+    await built("creates/get_batch_job.js").operation.perform(stubZ(() => reply(object)), bundle({ job_id: "job_a" })),
+    object,
+    "a JSON object is handed over as it came, so a Zap maps its fields directly",
+  );
+
+  const page = "<!doctype html><title>Hi</title>";
+  assert.deepEqual(
+    await built("creates/fetch.js").operation.perform(stubZ(() => reply(page, { type: "text/html" })), bundle({ url: "https://example.com/" })),
+    { data: page },
+    "text has no fields of its own, so it arrives under data",
+  );
+
+  const lines = '{"url":"https://a/","content":"<p>a</p>"}\n\n{"url":"https://b/","content":"<p>b</p>"}\n';
+  assert.deepEqual(
+    await built("creates/download_crawl.js").operation.perform(
+      stubZ(() => reply(lines, { type: "application/x-ndjson" })),
+      bundle({ crawl_id: "c_1" }),
+    ),
+    { data: [{ url: "https://a/", content: "<p>a</p>" }, { url: "https://b/", content: "<p>b</p>" }] },
+    "NDJSON is a list under data, blank lines and the trailing newline included",
+  );
+});
+
+test("a Zenrows error reaches the user as the sentence written for it", async () => {
+  const z = stubZ(() => reply({ code: "AUTH004", detail: "Not enough credits" }, { status: 402 }));
+  const failed = await built("creates/fetch.js")
+    .operation.perform(z, bundle({ url: "https://example.com/" }))
+    .then(() => null, (error) => error);
+  assert.ok(failed, "a 402 has to fail the step");
+  assert.match(failed.message, /AUTH004/);
+  assert.match(failed.message, /Top up or upgrade at https:\/\/app\.zenrows\.com\./, failed.message);
+  assert.doesNotMatch(failed.message, /Zapier's own summary/, failed.message);
+  // Core throws from inside z.request unless the request opts out, which would
+  // leave the payload unread and every hint under ERROR_HINTS unreachable.
+  assert.equal(z.calls[0].skipThrowForStatus, true, "the request has to opt out of core's own throw");
 });
 
 // release-please rewrites each JSON file it bumps as JSON.stringify(…, null, 2), so
