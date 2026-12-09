@@ -12,6 +12,9 @@ app_version: "1.3.0"
 # PR, so a break caused by their newer core shows up on that PR and not on an
 # unrelated one.
 zapier_platform_core: "18.6.0"
+# The CLI that scripts/check.sh runs Zapier's own checks with. Pinned for the
+# same reason as the core: a new one of theirs fails on its own pull request.
+zapier_platform_cli: "19.3.0"
 
 # The name of the generated action for the fetch endpoint, which
 # shared/actions.yaml's {{tool:fetch}} reads as. Zapier's publishing requirement
