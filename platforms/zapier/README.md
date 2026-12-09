@@ -177,8 +177,10 @@ The generated actions have no `outputFields`. A sample already teaches Zapier
 the field names, and the type an action returns changes with what the caller
 sends, so a declaration would add a claim that cannot be derived safely. They do
 carry a `sample` each, from a real captured response trimmed to its field names
-in `scripts/samples/<endpoint id>.json`; `request_extract_domain` is the one
-without, because nothing has captured its response yet.
+in `scripts/samples/<endpoint id>.json`. An endpoint we hold no capture for
+would have none, and `scripts/test.mjs` makes that a named exception in
+`zapierNoSample` with its reason, so a missing sample is a line somebody wrote
+rather than a file nobody noticed. That list is empty.
 
 The binary path has not been exercised against a live request. `z.stashFile` is
 reached when Fetch Page returns a PDF or a screenshot, when Extract Structured
