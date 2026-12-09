@@ -279,6 +279,67 @@ listings:
                 submitted_at: 2026-09-11T14:33:45.000519Z
                 updated_at: 2026-09-11T14:35:03.172241Z
             expectedChargeMicros: 0
+      - id: list_batch_jobs
+        name: List batch jobs
+        description: |
+          Newest first. Optional `status` / `type` filters.
+        baseUrl: https://async.api.zenrows.com/v1
+        auth:
+          kind: header
+          headerName: X-API-Key
+        method: GET
+        path: /jobs
+        input:
+          queryParams:
+            type: object
+            properties:
+              status:
+                type: string
+                x-extensible-enum: true
+                enum:
+                  - open
+                  - closed
+                  - deleted
+                description: |
+                  - `open`: initial run still accepting `addBatchTasks`. Only
+                    meaningful while `latest_run.run_sequence == 1`.
+                  - `closed`: no more tasks accepted (created closed, or
+                    closed via `/close` / `addTasks{last_batch}` / `/rerun`).
+                  - `deleted`: never returned. A deleted job disappears from
+                    every read and list the moment `DELETE` is accepted (reads
+                    answer 404); its data is cleaned up asynchronously after.
+
+                  Clients must accept values not listed here.
+              type:
+                type: string
+                enum:
+                  - regular
+                  - scheduled
+                default: regular
+                description: |
+                  - `regular`: a run is created at submit time.
+                  - `scheduled`: fires on a recurring or one-shot schedule.
+                    Submit stores the task list as a template on the job row;
+                    each scheduled fire produces a fresh Run. `schedule`
+                    field required. Read-only template: `addBatchTasks` and
+                    `close` return 409. `rerun` (full or filtered) and `stop`
+                    are allowed.
+              limit:
+                type: integer
+                minimum: 1
+                maximum: 100
+                default: 50
+                description: Page size, 1 to 100 (larger values are treated as 100). Not a positive integer → 400.
+              cursor:
+                type: string
+                description: Opaque; echo the previous response's `next_cursor` to continue.
+        effect: read
+        price:
+          kind: free
+          evidence:
+            url: https://docs.zenrows.com/first-steps/pricing
+            observedAt: 2026-11-13T09:00:00Z
+            note: "Uses no credits: it fetches no pages."
       - id: create_batch_job
         name: Create a batch job (many URLs in one request)
         description: |
@@ -1023,6 +1084,9 @@ listings:
         - endpointId: get_extract_domain_status
           sources:
             - https://www.zenrows.com/openapi.json
+        - endpointId: list_batch_jobs
+          sources:
+            - https://www.zenrows.com/openapi.json
         - endpointId: create_batch_job
           sources:
             - https://www.zenrows.com/openapi.json
@@ -1074,9 +1138,6 @@ listings:
           reason: Not offered on o11.
         - method: GET
           path: /subscriptions/self/details
-          reason: Not offered on o11.
-        - method: GET
-          path: /jobs
           reason: Not offered on o11.
         - method: DELETE
           path: /jobs/{job_id}

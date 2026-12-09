@@ -11,6 +11,7 @@ import { createZenrowsGetBatchTaskContentTool } from './get-batch-task-content.j
 import { createZenrowsGetCrawlContentTool } from './get-crawl-content.js';
 import { createZenrowsGetCrawlTool } from './get-crawl.js';
 import { createZenrowsGetExtractDomainStatusTool } from './get-extract-domain-status.js';
+import { createZenrowsListBatchJobsTool } from './list-batch-jobs.js';
 import { createZenrowsListExtractDomainsTool } from './list-extract-domains.js';
 import { createZenrowsRequestExtractDomainTool } from './request-extract-domain.js';
 import { createZenrowsStartCrawlTool } from './start-crawl.js';
@@ -25,6 +26,7 @@ export { createZenrowsGetBatchTaskContentTool, zenrowsGetBatchTaskContentInputSc
 export { createZenrowsGetCrawlContentTool, zenrowsGetCrawlContentInputSchema } from './get-crawl-content.js';
 export { createZenrowsGetCrawlTool, zenrowsGetCrawlInputSchema } from './get-crawl.js';
 export { createZenrowsGetExtractDomainStatusTool, zenrowsGetExtractDomainStatusInputSchema } from './get-extract-domain-status.js';
+export { createZenrowsListBatchJobsTool, zenrowsListBatchJobsInputSchema } from './list-batch-jobs.js';
 export { createZenrowsListExtractDomainsTool, zenrowsListExtractDomainsInputSchema } from './list-extract-domains.js';
 export { createZenrowsRequestExtractDomainTool, zenrowsRequestExtractDomainInputSchema } from './request-extract-domain.js';
 export { createZenrowsStartCrawlTool, zenrowsStartCrawlInputSchema } from './start-crawl.js';
@@ -36,6 +38,7 @@ export function createZenrowsGeneratedTools(options?: ZenrowsClientOptions) {
     zenrowsListExtractDomains: createZenrowsListExtractDomainsTool(options),
     zenrowsRequestExtractDomain: createZenrowsRequestExtractDomainTool(options),
     zenrowsGetExtractDomainStatus: createZenrowsGetExtractDomainStatusTool(options),
+    zenrowsListBatchJobs: createZenrowsListBatchJobsTool(options),
     zenrowsCreateBatchJob: createZenrowsCreateBatchJobTool(options),
     zenrowsGetBatchJob: createZenrowsGetBatchJobTool(options),
     zenrowsCancelBatchJob: createZenrowsCancelBatchJobTool(options),

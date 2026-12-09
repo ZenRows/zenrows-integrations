@@ -28,6 +28,52 @@ jobs:
           manifest-file: .release-please-manifest.json
           skip-github-release: true
 
+      # release-please starts every entry with its scope in bold. In a host's own
+      # changelog the host's scope only repeats the host (**cursor:** in Cursor's), so
+      # drop it from the newest section of the changelog and from the PR description;
+      # shared scopes such as **skills:** stay. This runs after every rebuild of the
+      # release PRs, so a rebuild can't bring the prefix back.
+      - name: Drop each host's own scope from its release PR's notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # $1: component; the text is on stdin. Only the first "## " section changes.
+          strip() { C="$1" perl -0777 -pe 's/(^## .*?)(?=^## |\z)/my $x = $1; $x =~ s{^\* \*\*\Q$ENV{C}\E:\*\* }{* }gm; $x/mse'; }
+
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[]
+            | select(.user.login == "github-actions[bot]" and (.head.ref | startswith("release-please--branches--main--components--")))
+            | "\(.number) \(.head.ref)"')
+          [ -n "$prs" ] || { echo "No open release PR."; exit 0; }
+          config=$(gh api "repos/$GITHUB_REPOSITORY/contents/release-please-config.json?ref=$GITHUB_SHA" --jq .content | base64 -d)
+
+          while read -r number branch; do
+            component=${branch#release-please--branches--main--components--}
+            dir=$(jq -r --arg c "$component" '.packages | to_entries[]
+              | select((.value.component // (.key | split("/") | last)) == $c) | .key' <<<"$config")
+            [ -n "$dir" ] || { echo "::warning::No release-please package for $component (PR #$number)."; continue; }
+
+            path="$dir/CHANGELOG.md"
+            if file=$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$branch"); then
+              jq -r .content <<<"$file" | base64 -d >"$RUNNER_TEMP/old.md"
+              strip "$component" <"$RUNNER_TEMP/old.md" >"$RUNNER_TEMP/new.md"
+              if ! cmp -s "$RUNNER_TEMP/old.md" "$RUNNER_TEMP/new.md"; then
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$path" \
+                  -f message="chore: drop the $component scope from its own changelog" \
+                  -f content="$(base64 -w0 <"$RUNNER_TEMP/new.md")" \
+                  -f sha="$(jq -r .sha <<<"$file")" -f branch="$branch" >/dev/null
+                echo "PR #$number: dropped the $component scope from $path."
+              fi
+            fi
+
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .body >"$RUNNER_TEMP/body.md"
+            strip "$component" <"$RUNNER_TEMP/body.md" >"$RUNNER_TEMP/newbody.md"
+            if ! cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/newbody.md"; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -F body=@"$RUNNER_TEMP/newbody.md" >/dev/null
+              echo "PR #$number: dropped the $component scope from the description."
+            fi
+          done <<<"$prs"
+
   detect:
     name: Detect a release
     runs-on: ubuntu-latest
@@ -38,6 +84,7 @@ jobs:
       release: ${{ steps.detect.outputs.release }}
       packages: ${{ steps.detect.outputs.packages }}
       sha: ${{ steps.detect.outputs.sha }}
+      approval: ${{ steps.approval.outputs.approval }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,10 +132,69 @@ jobs:
             echo "sha=$GITHUB_SHA"
           } >>"$GITHUB_OUTPUT"
 
+      - if: steps.detect.outputs.release == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+      - if: steps.detect.outputs.release == 'true'
+        run: npm ci
+
+      # A host with approval: true in its vars.yaml releases only after a
+      # prod-approvers member approves the run (the release-approval environment).
+      - name: Check for hosts that need approval
+        id: approval
+        if: steps.detect.outputs.release == 'true'
+        env:
+          PACKAGES: ${{ steps.detect.outputs.packages }}
+        run: |
+          set -euo pipefail
+          hosts=$(node --input-type=module -e '
+            import { vars } from "./scripts/lib.mjs";
+            const packages = JSON.parse(process.env.PACKAGES);
+            console.log(packages.map((p) => p.component).filter((h) => vars(h).approval === true).join(" "));')
+          if [ -n "$hosts" ]; then
+            echo "Needs a prod-approvers approval: $hosts"
+            echo "approval=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "approval=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  approve:
+    name: Approve the release
+    needs: detect
+    if: needs.detect.outputs.release == 'true' && needs.detect.outputs.approval == 'true'
+    runs-on: ubuntu-latest
+    # Required reviewers: the prod-approvers team. Holds no secrets.
+    environment: release-approval
+    permissions:
+      actions: read
+    steps:
+      # Without required reviewers the environment holds nothing back, for
+      # example when GitHub creates it on first use, so the run stops here.
+      - name: Check that the environment needs a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release-approval" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length')
+          if [ "$reviewers" -eq 0 ]; then
+            echo "::error::The release-approval environment has no required reviewers, so nobody approved this release."
+            exit 1
+          fi
+          echo "Approved."
+
   release:
     name: Tag and release
-    needs: detect
-    if: needs.detect.outputs.release == 'true'
+    needs: [detect, approve]
+    # approve is skipped when no released host needs approval; a rejected
+    # approval fails it, so nothing is tagged or published. A failed detect
+    # stops the release too, because approve is then skipped as well.
+    if: >-
+      !cancelled() && needs.detect.result == 'success'
+      && needs.detect.outputs.release == 'true'
+      && (needs.approve.result == 'success' || needs.approve.result == 'skipped')
     runs-on: ubuntu-latest
     # The release environment deploys only from main.
     environment: release
