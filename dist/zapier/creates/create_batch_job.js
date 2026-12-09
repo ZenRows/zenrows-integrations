@@ -6,7 +6,7 @@ const perform = (z, bundle) => zenrowsClient.callOperation(z, bundle, {"method":
 
 module.exports = {
   display: {
-    description: "Scrape many URLs in one job, now or on a schedule. Read the results later with Get Batch Job and Get Batch Results.",
+    description: "Fetch many URLs in one job, now or on a schedule. Read the results later with Get Batch Job and Get Batch Results.",
     hidden: false,
     label: "Create Batch Job",
   },
@@ -56,7 +56,7 @@ module.exports = {
         key: "zenrows_params",
         label: "Zenrows Params",
         type: "text",
-        helpText: "Scrape options for every task, as JSON, for example {\"mode\": \"auto\"} or {\"js_render\": \"true\", \"response_type\": \"markdown\"}. Supported keys: mode, js_render, js_instructions, custom_headers, premium_proxy, proxy_country, session_id, original_status, allowed_status_codes, wait_for, wait, block_resources, json_response, css_extractor, autoparse, extract, extract_fields, response_type, outputs. Screenshots are not supported. A task's own zenrows_params win over these.",
+        helpText: "Fetch options for every task, as JSON, for example {\"mode\": \"auto\"} or {\"js_render\": \"true\", \"response_type\": \"markdown\"}. Supported keys: mode, js_render, js_instructions, custom_headers, premium_proxy, proxy_country, session_id, original_status, allowed_status_codes, wait_for, wait, block_resources, json_response, css_extractor, autoparse, extract, extract_fields, response_type, outputs. Screenshots are not supported. A task's own zenrows_params win over these.",
         required: false,
       },
       {
@@ -70,7 +70,7 @@ module.exports = {
         key: "tasks",
         label: "Tasks",
         type: "text",
-        helpText: "The URLs to scrape, as a JSON list, for example [{\"url\": \"https://example.com/\"}]. Each task can also have external_id, metadata and its own zenrows_params.",
+        helpText: "The URLs to fetch, as a JSON list, for example [{\"url\": \"https://example.com/\"}]. Each task can also have external_id, metadata and its own zenrows_params.",
         required: false,
       },
       {

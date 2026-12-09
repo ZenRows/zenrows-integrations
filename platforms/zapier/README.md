@@ -117,22 +117,35 @@ completion in the API.
 is one new file and no change to the render. Nothing generates a trigger's
 `sample`, so `scripts/test.mjs` asserts that each one carries it.
 
-## Naming, and Zapier's requirement 1.7
+## Zapier's requirement 1.7
 
-Zapier's publishing requirements ask that an app's user-facing text not describe
-scraping. Requirement 1.7 is why the generated action for the Fetch endpoint is
-called **Fetch Page** and not Scrape URL, which is what Activepieces calls the
-same endpoint. That name is `fetch_action_name` in `vars.yaml`, and it is also
-what `shared/actions.yaml`'s `{{tool:fetch}}` reads as here, so one setting
-moves the name everywhere it appears. Every other generated name comes from
-`shared/actions.yaml`, and none of them uses the word today.
+Requirement 1.7 does not allow user-facing text that uses the term "scraping",
+and says Zapier may reject or remove an app that breaks it. It is why the
+generated action for the Fetch endpoint is called **Fetch Page** and not Scrape
+URL, which is what Activepieces calls the same endpoint. That name is
+`fetch_action_name` in `vars.yaml`, and it is also what `shared/actions.yaml`'s
+`{{tool:fetch}}` reads as here, so one setting moves the name everywhere it
+appears.
 
-There is no render-time check on the term. The spec's summary for
-`get_batch_task_content` contains it, and the test suite blanks
-`shared/actions.yaml` in several cases, so a throw would fail `npm test` instead
-of catching a real slip. The three legacy actions still carry "Scraping a URL"
-in their labels, and they stay that way because they are hidden and because
-nothing in them may change.
+The rule covers descriptions and field help text, not names alone. Five strings
+in `shared/actions.yaml` said "scrape" or "scraped", across Create Batch Job,
+Cancel Batch Job and Get Batch Task Content, and they say "fetch" now. Five
+hosts read that file, so the wording moved for all of them rather than through
+an override here. Nothing was lost by that: Activepieces still names its action
+Scrape URL, because a name comes from the entry's `name:` and not from its
+description. The `ai:` lines in the same file keep the word, because Zapier
+never reads them and because that is the term a model maps to the task.
+
+`scripts/test.mjs` renders every generated create and every trigger and fails on
+the term, so a description that puts it back does not reach a reviewer. There is
+still no render-time throw. The spec's summary for `get_batch_task_content`
+contains the word and several test cases blank `shared/actions.yaml`, so a throw
+would fail `npm test` instead of catching a real slip.
+
+The three legacy actions still carry "Scraping a URL" in their labels. They are
+hidden and nothing in them may change, so they stay. Whether a hidden action's
+label counts as user-facing text is a question for Zapier rather than one this
+repo can answer.
 
 ## What the generated actions do not carry
 

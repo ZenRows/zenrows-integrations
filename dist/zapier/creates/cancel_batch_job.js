@@ -6,7 +6,7 @@ const perform = (z, bundle) => zenrowsClient.callOperation(z, bundle, {"method":
 
 module.exports = {
   display: {
-    description: "Stop the batch job's current run. Tasks not yet scraped aren't scraped or billed.",
+    description: "Stop the batch job's current run. Tasks not yet fetched aren't fetched or billed.",
     hidden: false,
     label: "Cancel Batch Job",
   },

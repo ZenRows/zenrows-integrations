@@ -6,7 +6,7 @@ const perform = (z, bundle) => zenrowsClient.callOperation(z, bundle, {"method":
 
 module.exports = {
   display: {
-    description: "Get the scraped page of one task in a batch job's latest run.",
+    description: "Get the fetched page of one task in a batch job's latest run.",
     hidden: false,
     label: "Get Batch Task Content",
   },

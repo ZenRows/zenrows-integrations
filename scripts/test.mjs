@@ -549,6 +549,25 @@ test("a second hand-written Zapier trigger reaches index.js with no render chang
   }
 });
 
+// Zapier's publishing requirement 1.7 rules out user-facing text that uses the
+// term "scraping", and says Zapier may remove an app that breaks it. The three
+// legacy creates keep "Scraping a URL" in their labels, because they are hidden
+// and because nothing in them may change, so they are named here rather than
+// swept under a looser pattern. Everything the render writes has to stay clear
+// of the word, and a description is the easy place to put it back.
+const zapierLegacyLabels = ["scrape_url", "scrape_url_html", "scrape_url_selectors"];
+test("nothing the Zapier render writes uses the term requirement 1.7 rules out", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id).filter((id) => !zapierLegacyLabels.includes(id));
+  const triggers = readdirSync(join(root, "platforms/zapier/triggers")).filter((file) => file.endsWith(".js"));
+  const paths = [...generated.map((id) => `dist/zapier/creates/${id}.js`), ...triggers.map((file) => `dist/zapier/triggers/${file}`)];
+  const r = run({}, {}, paths);
+  assert.ok(r.ok, r.out);
+  for (const path of paths) {
+    const found = r.dist(path).match(/scrap\w*/i);
+    assert.equal(found, null, `${path} uses "${found && found[0]}", which Zapier's requirement 1.7 rules out`);
+  }
+});
+
 // release-please rewrites each JSON file it bumps as JSON.stringify(…, null, 2), so
 // the render writes them that way too, and a release PR changes only the version.
 test("a JSON file release-please bumps renders in release-please's layout", () => {
