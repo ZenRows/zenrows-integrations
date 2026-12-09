@@ -91,20 +91,27 @@ from Zenrows instead of only sitting in the middle of one. It is a polling
 trigger. Zapier calls its `perform` on a schedule and starts a Zap for every
 item whose `id` it has not seen before.
 
-`perform` reads one page of `GET /jobs` with `limit=100`, keeps the jobs whose
-`latest_run.status` is `completed`, `failed` or `stopped`, emits one item per
-job with `id` set to `latest_run.run_id`, and sorts them by
-`latest_run.updated_at`, newest first. The id is the run's and not the job's
-because a scheduled job keeps its `job_id` and gets a fresh `run_id` on every
-run, which is what makes its second run start the Zap as well. The sort is ours
-because the API orders `/jobs` by when each job was created, not by when its
-latest run ended, and Zapier reads the first item as the newest.
+`perform` reads the jobs it watches, keeps the ones whose `latest_run.status`
+is `completed`, `failed` or `stopped`, emits one item per job with `id` set to
+`latest_run.run_id`, and sorts them by `latest_run.updated_at`, newest first.
+The id is the run's and not the job's because a scheduled job keeps its
+`job_id` and gets a fresh `run_id` on every run, which is what makes its second
+run start the Zap as well. The sort is ours because the API orders `/jobs` by
+when each job was created, not by when its latest run ended, and Zapier reads
+the first item as the newest.
 
-That same ordering is the trigger's limitation, and the file says so. A run
-that ends on a job older than the 100 newest never reaches Zapier. An account
-with fewer than 100 jobs is unaffected. Paging to the end would read every job
-on the account on every poll, so what fixes it is an order by run completion in
-the API.
+Which jobs it watches is the Zap's choice, through an optional Job ID field.
+Empty, it reads one page of `GET /jobs` with `limit=100`, which is the only way
+to catch a job the Zap cannot name in advance. Set, it reads that one job with
+`GET /jobs/{job_id}`. Both operations are free, so neither schedule costs the
+account anything.
+
+The page has a limitation, and the file says so. A run that ends on a job older
+than the 100 newest never reaches Zapier. An account with fewer than 100 jobs
+is unaffected, and so is any Zap that names its job, which is what a Zap
+watching one scheduled job should do. Paging to the end would read every job on
+the account on every poll, so what would fix the page itself is an order by run
+completion in the API.
 
 `scripts/render.mjs` lists the folder rather than a roster, so a second trigger
 is one new file and no change to the render. Nothing generates a trigger's
