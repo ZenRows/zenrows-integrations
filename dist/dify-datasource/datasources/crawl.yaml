@@ -1,0 +1,83 @@
+identity:
+  author: zenrows
+  name: crawl
+  label:
+    en_US: Crawl a website
+description:
+  en_US: Walk the public pages under a start URL and import each one into the knowledge
+    base as Markdown.
+parameters:
+  - name: url
+    type: string
+    required: true
+    form: llm
+    label:
+      en_US: Start URL
+    placeholder:
+      en_US: https://example.com/docs/
+    description:
+      en_US: The page the crawl starts from. The crawl stays on this URL's domain and
+        its subdomains.
+  - name: include_patterns
+    type: string
+    required: false
+    form: form
+    label:
+      en_US: URL patterns to include
+    placeholder:
+      en_US: Use commas to separate several patterns
+    description:
+      en_US: 'Keep only URLs containing one of these substrings, separated by commas.
+        Example: /docs/, /blog/. A pattern also decides which links the crawl opens,
+        so include the paths of the listing pages the links come from, not only the
+        pages you want to keep. Leave it empty to keep every page the crawl reaches.'
+  - name: exclude_patterns
+    type: string
+    required: false
+    form: form
+    label:
+      en_US: URL patterns to exclude
+    placeholder:
+      en_US: Use commas to separate several patterns
+    description:
+      en_US: 'Drop URLs containing one of these substrings, separated by commas. Example:
+        /archive/, /tag/. An exclude pattern wins over an include pattern.'
+  - name: max_depth
+    type: number
+    required: false
+    form: form
+    min: 1
+    label:
+      en_US: Maximum crawl depth
+    description:
+      en_US: How many link hops the crawl follows from the start URL. Leave it empty
+        for no depth limit; the maximum number of pages still bounds the crawl.
+  - name: max_pages
+    type: number
+    required: false
+    form: form
+    min: 1
+    default: 10
+    label:
+      en_US: Maximum pages to crawl
+    description:
+      en_US: The crawl stops after fetching this many pages, which bounds what it costs.
+output_schema:
+  type: object
+  properties:
+    source_url:
+      type: string
+      description: the url of the page
+    content:
+      type: string
+      description: the page as Markdown
+    title:
+      type: string
+      description: the title of the page
+    description:
+      type: string
+      description: the first substantive paragraph of the page
+provider_type: website_crawl
+extra:
+  python:
+    source: datasources/crawl.py

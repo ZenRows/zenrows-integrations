@@ -1,0 +1,38 @@
+version: 0.1.0
+type: plugin
+created_at: 2026-12-09T00:00:00Z
+author: zenrows
+name: zenrows_datasource
+label:
+  en_US: Zenrows Crawl
+description:
+  en_US: Import a website into a Dify knowledge base. Zenrows Crawl walks the public
+    pages under a start URL and returns each one as Markdown.
+repo: https://github.com/ZenRows/zenrows-integrations
+contact: support@zenrows.com
+privacy: PRIVACY.md
+icon: icon.svg
+icon_dark: icon-dark.svg
+resource:
+  memory: 268435456
+  permission: {}
+network:
+  domains:
+    - api.zenrows.com
+plugins:
+  datasources:
+    - provider/zenrows_datasource.yaml
+meta:
+  version: 0.0.1
+  arch:
+    - amd64
+    - arm64
+  runner:
+    language: python
+    version: "3.12"
+    entrypoint: main
+  minimum_dify_version: 1.9.0
+provider_type: website_crawl
+tags:
+  - rag
+verified: false
