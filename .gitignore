@@ -2,3 +2,4 @@
 .zenrows/
 node_modules/
 .cache/
+.claude/

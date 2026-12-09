@@ -1,0 +1,33 @@
+{
+  "html": "<!doctype html>\n<html lang=\"en-GB\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximu…",
+  "parsed": {
+    "product": {
+      "categories": [
+        "butterfly"
+      ],
+      "description": null,
+      "dimensions": null,
+      "image_url": "../../wp-content/uploads/2018/08/012-350x350.png",
+      "name": "Butterfree",
+      "price": "£162.00",
+      "sku": "9507",
+      "stock_quantity": null,
+      "tags": null,
+      "weight": null
+    },
+    "related_products": [
+      {
+        "image_url": "../../wp-content/uploads/2018/08/012-350x350.png",
+        "name": null,
+        "price": null,
+        "product_url": "../Butterfree/index.html"
+      },
+      {
+        "image_url": "../../wp-content/uploads/2018/08/008-350x350.png",
+        "name": null,
+        "price": null,
+        "product_url": "../Wartortle/index.html"
+      }
+    ]
+  }
+}

@@ -41,6 +41,21 @@ process.on("uncaughtException", (e) => {
 
 export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
+// Turning a spec name into what a generated host writes. Shared by the hosts
+// that build code from the spec, so a new acronym lands in one place.
+// "create_batch_job" → "createBatchJob".
+export const camel = (id) => id.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+// "Read a job" → "Read A Job".
+export const titleCase = (text) => text.replace(/(^|[\s(/-])([a-z])/g, (_, before, c) => before + c.toUpperCase());
+export const words = { id: "ID", url: "URL", urls: "URLs", ids: "IDs", css: "CSS", js: "JS", html: "HTML", pdf: "PDF", png: "PNG", jpeg: "JPEG", json: "JSON" };
+// "job_id" → "Job ID".
+export const label = (name) => name.split("_").map((w) => words[w] ?? w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+// The spec wraps its prose at a fixed width, so a lone line break inside a
+// sentence is a space wherever a host shows it. A blank line or a list item
+// ("- ") keeps its break. These surfaces are plain text, so `code` marks go.
+export const unwrap = (text) => text.trim().replace(/\n(?!\n|\s*- )/g, " ").replace(/ {2,}/g, " ").replace(/`/g, "");
+
+
 export function hosts() {
   return readdirSync(platformsDir).filter((d) => statSync(join(platformsDir, d)).isDirectory()).sort();
 }
