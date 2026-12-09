@@ -10,17 +10,32 @@ here is a skill or a plugin, and this README stays here rather than shipping.
 
 `creates/scrape_url.js`, `creates/scrape_url_html.js` and
 `creates/scrape_url_selectors.js` are the app's original actions, as the Zapier
-CLI converted them from the visual builder. They are byte-identical to that
-converted code apart from one line each, where `hidden: false` became
-`hidden: true`. A hidden action disappears from the action picker for anyone
-building a new Zap, and keeps running for every Zap that already uses it.
+CLI converted them from the visual builder. They differ from that converted
+code by two lines each. `hidden: false` became `hidden: true`, which takes an
+action out of the picker for anyone building a new Zap and leaves every Zap
+that already uses it running. And the content type is read with
+`response.getHeader`, because indexing `response.headers` by name reads
+undefined on zapier-platform-core 18.6.0, which made `data` the raw body text
+instead of the parsed object.
 
-Nothing in those three files may change. Not the perform logic, not a field key,
-not a label, not a sample, not the whitespace. Each of them is the live
-behaviour of somebody's working Zap, and a field key is the name their mapping
-is stored under. A diff against the snapshot branch
-(`snapshot/zapier-app-as-converted`) should show that one `hidden:` line and
-nothing else.
+That second line is the one deliberate exception to the rule below, and it cuts
+both ways. If the app on Zapier today still runs a core where indexing worked,
+production returns an object and this line restores it. If Zapier has already
+moved 1.2.1 onto core 18, production returns a string today and this line is
+what changes behaviour. Nobody has checked which.
+
+**Before 1.3.0 is promoted**, open the task history of a live Zap on 1.2.1 that
+uses Autoparse or CSS Selectors and read the type of `data` in its output, then
+compare it with the same action on the test app. The question is the type, not
+whether the Zap ran. A string in production means this line needs a migration
+plan rather than a push.
+
+Nothing else in those three files may change. Not the rest of the perform
+logic, not a field key, not a label, not a sample, not the whitespace. Each of
+them is the live behaviour of somebody's working Zap, and a field key is the
+name their mapping is stored under. A diff against the snapshot branch
+(`snapshot/zapier-app-as-converted`) should show those two lines and nothing
+else.
 
 ## The generated actions
 
