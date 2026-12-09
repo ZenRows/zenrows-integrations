@@ -18,17 +18,23 @@ that already uses it running. And the content type is read with
 undefined on zapier-platform-core 18.6.0, which made `data` the raw body text
 instead of the parsed object.
 
-That second line is the one deliberate exception to the rule below, and it cuts
-both ways. If the app on Zapier today still runs a core where indexing worked,
-production returns an object and this line restores it. If Zapier has already
-moved 1.2.1 onto core 18, production returns a string today and this line is
-what changes behaviour. Nobody has checked which.
+That second line is the one deliberate exception to the rule below, and it was
+checked against production before 1.3.0 went anywhere, because reading the
+header correctly would have been a change in behaviour rather than a repair if
+customers had been given the parsed object all along.
 
-**Before 1.3.0 is promoted**, open the task history of a live Zap on 1.2.1 that
-uses Autoparse or CSS Selectors and read the type of `data` in its output, then
-compare it with the same action on the test app. The question is the type, not
-whether the Zap ran. A string in production means this line needs a migration
-plan rather than a push.
+They were not, and they will not be. The API answers these three actions with
+`Content-Type: text/plain; charset=utf-8`, whatever the page itself is. That
+was read back from production on a plain fetch, on `autoparse=true`, on
+`css_extractor`, and on a domain Extract has prepared, where a parsed answer
+would be likeliest. The branch that hands over the parsed object is reached
+only on `application/json`, so it is not reached here.
+
+The old line read the header as undefined and answered no. The new one reads
+`text/plain` and answers no. `data` is the body text either way, which is what
+a live 1.2.1 Zap shows today and what it will show after the promotion. The
+line makes the code correct rather than accidentally right, and changes nothing
+anybody can see.
 
 Nothing else in those three files may change. Not the rest of the perform
 logic, not a field key, not a label, not a sample, not the whitespace. Each of
