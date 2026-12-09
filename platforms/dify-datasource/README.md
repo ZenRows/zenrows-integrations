@@ -40,6 +40,7 @@ cursorless re-read gave the same four, all `fetched`.
 | `README.md` | no | this file, the in-repo documentation a code host must have |
 | `scripts/render.mjs` | no | builds the README that goes **inside** the package |
 | `scripts/check.sh` | no | the gate (see below) |
+| `scripts/import_probe.py` | no | one step of the gate: imports the plugin against the real SDKs |
 | `scripts/pr-body.md` | no | the submission PR body, and the validator's input |
 | `manifest.yaml` | yes | the plugin manifest |
 | `main.py` | yes | the plugin entrypoint |
@@ -64,6 +65,11 @@ The plugin is not released from this repo, so it has no entry in
 `manifest.yaml` carries its version literally; bump it in the pull request that
 submits a new one.
 
+Four fields there look optional and are not. `created_at` is required by Dify's
+own packager, which refuses the manifest without it. `meta.version`, `meta.arch`
+and `contact` are required by the Marketplace's manifest check. The gate catches
+all four, but they are easy to delete on the way past.
+
 ## The gate
 
 ```
@@ -73,9 +79,11 @@ bash platforms/dify-datasource/scripts/check.sh
 It runs `npm run render -- --check` first, like every other code host, then:
 
 1. the plugin's unit checks, on the Python its runner declares;
-2. `dify-plugin plugin package` from the pinned CLI release, which is what reads
+2. `scripts/import_probe.py`, which installs `requirements.txt` and imports both
+   modules against the real SDKs;
+3. `dify-plugin plugin package` from the pinned CLI release, which is what reads
    `.difyignore` and decides what lands in the archive;
-3. `validate-difypkg.py` from the pinned `langgenius/dify-marketplace-toolkit`
+4. `validate-difypkg.py` from the pinned `langgenius/dify-marketplace-toolkit`
    commit, with `--pr-body-file scripts/pr-body.md`, which their
    sensitive-capability check needs.
 
@@ -104,8 +112,14 @@ queries the vulnerability database.
 [ZenRows/dify-zenrows](https://github.com/ZenRows/dify-zenrows): no framework, no
 dependencies, run it directly. It stubs `dify_plugin` and `zenrows` so it needs
 nothing installed, which means it proves the plugin's own logic and not the SDK
-surface. That surface is covered instead by the validator's `compileall` step and
-by installing the built package.
+surface. `scripts/import_probe.py` covers that surface, and the two together are
+still not a running plugin, which is why the manual install above stays on the
+list.
+
+Both of the bugs the checks exist for are pinned by assertions that fail when the
+fix is reverted: reusing the discovery cursor in `collect` turns the imported page
+list into `[]`, and emptying `CHROME_PREFIXES` brings back `Skip to main content`
+as the title and the AI disclaimer as the description.
 
 ## Pending
 

@@ -41,10 +41,21 @@ cache="$repo/.cache/dify-datasource"
 mkdir -p "$cache"
 
 # The plugin's unit checks, on the Python its runner declares. They stub the two
-# SDKs, so they need nothing installed; what that leaves unproven is the import
-# surface, which the validator's compileall step and the packaging below cover.
+# SDKs, so they need nothing installed and run in under a second.
 docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v "$dist:/plugin:ro" -w /plugin \
   "$image" python tests/test_units.py
+
+# What the stubs leave unproven: that the names the modules import exist in the
+# packages requirements.txt resolves to. The pip cache is a named volume, so a
+# rerun installs nothing.
+docker run --rm -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$dist:/plugin:ro" \
+  -v "$host/scripts/import_probe.py:/import_probe.py:ro" \
+  -v dify-datasource-pip:/root/.cache/pip \
+  "$image" sh -ec '
+    pip install --quiet --disable-pip-version-check --root-user-action=ignore -r /plugin/requirements.txt
+    python /import_probe.py /plugin
+  '
 
 case "$(uname -m)" in
   aarch64 | arm64) arch=arm64 ;;
