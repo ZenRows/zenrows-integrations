@@ -70,7 +70,7 @@ module.exports = {
         key: "tasks",
         label: "Tasks",
         type: "text",
-        helpText: "The URLs to fetch, as a JSON list, for example [{\"url\": \"https://example.com/\"}]. Each task can also have external_id, metadata and its own zenrows_params.",
+        helpText: "The URLs to fetch, as a JSON list of objects each carrying a url, for example [{\"url\": \"...\"}]. Each task can also have external_id, metadata and its own zenrows_params.",
         required: false,
       },
       {
@@ -105,7 +105,7 @@ module.exports = {
         key: "webhook",
         label: "Webhook",
         type: "text",
-        helpText: "Where to send a notification when the run ends, as JSON, for example {\"url\": \"https://example.com/hook\"}.",
+        helpText: "Where to send a notification when the run ends, as a JSON object carrying a url, for example {\"url\": \"...\"}.",
         required: false,
       },
     ],
