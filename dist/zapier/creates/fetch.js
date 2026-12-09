@@ -154,7 +154,7 @@ module.exports = {
             sample: "credits",
           },
         ],
-        helpText: "Comma-separated list of extra keys to return next to the page, in one JSON object. Today it takes one value, credits: the response becomes {\"content\": ..., \"encoding\": ..., \"credits\": N} (schema IncludeCreditsResponse). content is the body you get without include, always as a string, also when that body is JSON (extract, css_extractor, outputs, json_response), so parse it yourself. encoding is utf8, or base64 for a binary body such as a screenshot or response_type=pdf. credits is what the call was billed, the same value as the X-Request-Credits header. Only a 2xx response is wrapped: errors keep application/problem+json. The response size limit of your plan applies to the body before it is wrapped.",
+        helpText: "Comma-separated list of extra keys to return next to the page, in one JSON object. Today it takes one value, credits: the response becomes {\"content\": ..., \"encoding\": ..., \"credits\": N} (schema IncludeCreditsResponse). content is the body you get without include, always as a string, also when that body is JSON (extract, css_extractor, outputs, json_response), so parse it yourself. encoding is utf8, or base64 for a binary body such as a screenshot or response_type=pdf. credits is what the call was billed, the same value as the X-Request-Credits header. Only a 2xx response is wrapped: errors keep application/problem+json. The response size limit of your plan applies to the body before it is wrapped. More values may join credits later.",
         required: false,
       },
     ],
