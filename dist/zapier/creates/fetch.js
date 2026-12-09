@@ -2,7 +2,7 @@
 // shared/billing.yaml (zenrows-integrations); edit those, not this file.
 const { zenrowsClient } = require('../common/client');
 
-const perform = (z, bundle) => zenrowsClient.callOperation(z, bundle, {"method":"GET","server":"https://api.zenrows.com/v1","path":"/","key":"query","query":["url","mode","js_render","js_instructions","premium_proxy","proxy_country","response_type","wait_for","wait","block_resources","json_response","outputs","session_id","original_status","allowed_status_codes"],"binary":true});
+const perform = (z, bundle) => zenrowsClient.callOperation(z, bundle, {"method":"GET","server":"https://api.zenrows.com/v1","path":"/","key":"query","query":["url","mode","js_render","js_instructions","premium_proxy","proxy_country","response_type","wait_for","wait","block_resources","json_response","outputs","session_id","original_status","allowed_status_codes","include"],"binary":true});
 
 module.exports = {
   display: {
@@ -141,6 +141,20 @@ module.exports = {
         label: "Allowed Status Codes",
         type: "string",
         helpText: "Comma-separated status codes whose body should be returned instead of raising an error, for example 404,500.",
+        required: false,
+      },
+      {
+        key: "include",
+        label: "Include",
+        type: "string",
+        choices: [
+          {
+            label: "Credits",
+            value: "credits",
+            sample: "credits",
+          },
+        ],
+        helpText: "Comma-separated list of extra keys to return next to the page, in one JSON object. Today it takes one value, credits: the response becomes {\"content\": ..., \"encoding\": ..., \"credits\": N} (schema IncludeCreditsResponse). content is the body you get without include, always as a string, also when that body is JSON (extract, css_extractor, outputs, json_response), so parse it yourself. encoding is utf8, or base64 for a binary body such as a screenshot or response_type=pdf. credits is what the call was billed, the same value as the X-Request-Credits header. Only a 2xx response is wrapped: errors keep application/problem+json. The response size limit of your plan applies to the body before it is wrapped.",
         required: false,
       },
     ],
