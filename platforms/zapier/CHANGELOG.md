@@ -10,6 +10,13 @@ Within a line, a verb (`New`, `Improved`, `Fix`) must come before an action
 reference for Zapier to record which actions a version touched, and a reference
 reads `trigger/<key>` or `create/<key>`.
 
+Name the capabilities a version touches, such as Fetch, Extract, Batch or Crawl,
+rather than claiming breadth over the API. `shared/billing.yaml` marks 35 of the
+API's operations `not_offered` against the 16 it offers, so a sentence about the
+API as a whole is never true of what the app can do. The 1.3.0 section below
+says "covering the whole Zenrows API" and is left as it was sent, because it is
+the record of what users were shown.
+
 ## 1.3.0
 
 New actions covering the whole Zenrows API, and the integration's first trigger.
