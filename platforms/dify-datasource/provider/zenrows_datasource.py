@@ -5,8 +5,6 @@ adds no dependency of its own. The same library backs Dify's own Firecrawl
 datasource.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 

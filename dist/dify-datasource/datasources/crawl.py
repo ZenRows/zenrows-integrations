@@ -15,8 +15,6 @@ returned nothing and a null cursor; the cursorless re-read returned the same
 four, all `fetched`. A single loop imports zero pages.
 """
 
-from __future__ import annotations
-
 import logging
 import re
 import time
@@ -24,7 +22,7 @@ import uuid
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from dify_plugin.entities.datasource import (
@@ -35,10 +33,14 @@ from dify_plugin.entities.datasource import (
 from dify_plugin.interfaces.datasource.website import WebsiteCrawlDatasource
 from zenrows import ZenRowsCrawlClient
 from zenrows.crawl.errors import CrawlAPIError
-from zenrows.crawl.models import ContentStatus, CrawlErrorCode, CrawlStatus
-
-if TYPE_CHECKING:
-    from zenrows.crawl.models import Crawl, CrawlWithResults, RunError
+from zenrows.crawl.models import (
+    ContentStatus,
+    Crawl,
+    CrawlErrorCode,
+    CrawlStatus,
+    CrawlWithResults,
+    RunError,
+)
 
 _log = logging.getLogger(__name__)
 

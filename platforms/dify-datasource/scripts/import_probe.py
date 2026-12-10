@@ -6,9 +6,16 @@ modules import actually exist in the packages `requirements.txt` resolves to.
 A base class renamed upstream, or a symbol that moved, would pass every stub
 and fail on the first run inside Dify.
 
-This loads each module by path with both SDKs installed, which is enough to
-execute every top-level import and build both classes. It calls no API and
-needs no credential.
+This loads each module by path with both SDKs installed, the way Dify's own
+`load_single_subclass_from_source` does: `exec_module` on a module that is
+never put in `sys.modules`. That is not how an ordinary import works, and the
+difference is not cosmetic. A string annotation, from `from __future__ import
+annotations` or a quoted type, is resolved later through
+`sys.modules[cls.__module__]`, which is absent here, so `@dataclass` raises
+`AttributeError: 'NoneType' object has no attribute '__dict__'` and a
+`TYPE_CHECKING`-only import raises `NameError`. Both pass a normal import and
+every stubbed unit check, and fail on the first run inside Dify. It calls no
+API and needs no credential.
 
     python scripts/import_probe.py <plugin directory>
 """
@@ -27,7 +34,7 @@ def load(plugin: Path, relative: str):
     if spec is None or spec.loader is None:
         raise RuntimeError(f"{relative} is not loadable as a module")
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
+    # Deliberately not registered in sys.modules: see the module docstring.
     spec.loader.exec_module(module)
     return module
 

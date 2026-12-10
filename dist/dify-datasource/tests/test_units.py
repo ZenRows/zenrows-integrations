@@ -161,11 +161,17 @@ _module(
 _module("zenrows", ZenRowsCrawlClient=ZenRowsCrawlClient)
 _module("zenrows.crawl")
 _module("zenrows.crawl.errors", CrawlAPIError=CrawlAPIError)
+# The plugin imports these for real, not under TYPE_CHECKING: Dify's loader
+# executes the module without registering it in sys.modules, so a string
+# annotation it has to resolve later has nowhere to look.
 _module(
     "zenrows.crawl.models",
     ContentStatus=ContentStatus,
+    Crawl=object,
     CrawlErrorCode=CrawlErrorCode,
     CrawlStatus=CrawlStatus,
+    CrawlWithResults=object,
+    RunError=RunError,
 )
 
 from datasources.crawl import (  # noqa: E402
