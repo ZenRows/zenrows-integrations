@@ -50,13 +50,14 @@ crawl discovers URLs, then delivers every page whose content came back. A crawl
 that finishes having matched no page is not an error; it imports nothing, and the
 usual cause is an include pattern that nothing matches.
 
-Two outcomes import fewer pages than you asked for without failing, and Dify has
-no way to show you a message about either. A crawl that runs past 30 minutes is
-stopped and delivers the pages it reached by then. A crawl that stops because the
-account ran out of credits, or the key hit its credit cap, delivers the pages it
-had already fetched. In both cases the import succeeds with fewer documents, so
-check the page count against what you expected, and read the crawl in your Zenrows
-account to see why it ended.
+Some outcomes import fewer pages than you asked for without failing, and Dify has
+no way to show you a message about any of them. A crawl that runs past 30 minutes
+is stopped and delivers the pages it reached by then. A crawl that stops because
+the account ran out of credits, or the key hit its credit cap, delivers the pages
+it had already fetched. A page whose own fetch failed is left out of the import.
+In each case the import succeeds with fewer documents, so check the page count
+against what you expected, and read the crawl in your Zenrows account to see why
+it ended.
 
 ## Cost
 

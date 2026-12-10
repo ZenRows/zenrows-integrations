@@ -57,11 +57,15 @@ parameters:
     required: false
     form: form
     min: 1
+    max: 1000
     default: 10
     label:
       en_US: Maximum pages to crawl
     description:
-      en_US: The crawl stops after fetching this many pages, which bounds what it costs.
+      en_US: >-
+        The crawl stops after fetching this many pages, which bounds what it costs. Every page
+        imported is one of them, and so is every page walked to find it, so a crawl usually
+        returns fewer documents than this number.
 output_schema:
   type: object
   properties:

@@ -43,7 +43,7 @@ class ZenrowsDatasourceProvider(DatasourceProvider):
 
         try:
             response = requests.get(
-                SUBSCRIPTION_URL, params={"apikey": api_key}, timeout=TIMEOUT_SECONDS
+                SUBSCRIPTION_URL, headers={"X-API-Key": api_key}, timeout=TIMEOUT_SECONDS
             )
         except requests.RequestException as error:
             raise ToolProviderCredentialValidationError(

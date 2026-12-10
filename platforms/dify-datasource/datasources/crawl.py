@@ -328,15 +328,40 @@ def collect(client: ZenRowsCrawlClient, crawl_id: str) -> list[Page]:
     `discover` passed while their content was still pending.
     """
     pages: list[Page] = []
+    skipped = 0
     cursor: str | None = None
     while True:
         crawl = client.get(crawl_id, cursor=cursor)
         for result in crawl.results:
             if result.content_status is ContentStatus.FETCHED:
                 pages.append(Page(url=result.url, markdown=client.content(crawl_id, result)))
+            else:
+                skipped += 1
         if not crawl.results or crawl.next_cursor is None:
+            if skipped:
+                # Dify shows the shortfall as a smaller completed count and
+                # nothing else, so the reason only exists here.
+                _log.warning(
+                    "crawl %s: %d of %d kept URLs had no page to import",
+                    crawl_id,
+                    skipped,
+                    skipped + len(pages),
+                )
             return pages
         cursor = crawl.next_cursor
+
+
+def stop_quietly(client: ZenRowsCrawlClient, crawl_id: str) -> None:
+    """Stop a crawl we are walking away from, and carry on if that fails.
+
+    A crawl left running keeps fetching and billing pages that no import will
+    ever deliver. Stop is idempotent, and one that already ended answers as it
+    ended, so this is safe to call on any path out.
+    """
+    try:
+        client.stop(crawl_id)
+    except CrawlAPIError as error:
+        _log.warning("could not stop crawl %s: %s", crawl_id, error)
 
 
 def run_crawl(
@@ -349,13 +374,7 @@ def run_crawl(
     """Discover every URL, then collect the pages, yielding progress."""
     discovered = yield from discover(client, crawl_id, sleep=sleep, deadline=deadline)
     if discovered.timed_out:
-        # Past the deadline nothing we collect will grow, but the crawl would
-        # keep fetching and billing pages this import can never deliver. Stop
-        # is idempotent, and a crawl that already ended answers as it ended.
-        try:
-            client.stop(crawl_id)
-        except CrawlAPIError as error:
-            _log.warning("could not stop crawl %s: %s", crawl_id, error)
+        stop_quietly(client, crawl_id)
     pages = collect(client, crawl_id)
     outcome = (
         timed_out_outcome(crawl_id)
@@ -515,9 +534,20 @@ class ZenrowsCrawlDatasource(WebsiteCrawlDatasource):
         with ZenRowsCrawlClient(api_key) as client:
             try:
                 crawl = create_crawl(client, kwargs)
-                run = yield from self._progress_messages(client, crawl.crawl_id)
             except CrawlAPIError as error:
                 raise ValueError(redact(str(error), api_key)) from error
+
+            try:
+                run = yield from self._progress_messages(client, crawl.crawl_id)
+            except CrawlAPIError as error:
+                stop_quietly(client, crawl.crawl_id)
+                raise ValueError(redact(str(error), api_key)) from error
+            except BaseException:
+                # Dify closing the generator arrives as GeneratorExit, and the
+                # crawl would otherwise run on. Everything else gets the same
+                # treatment on its way out.
+                stop_quietly(client, crawl.crawl_id)
+                raise
 
             details: list[WebSiteInfoDetail] = []
             for page in run.pages:

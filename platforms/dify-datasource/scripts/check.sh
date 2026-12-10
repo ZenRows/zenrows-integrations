@@ -57,6 +57,23 @@ docker run --rm -e PYTHONDONTWRITEBYTECODE=1 \
     python /import_probe.py /plugin
   '
 
+# The run above resolves every floor to the newest release that satisfies it, so
+# a floor that is too low passes while the version a user actually installs does
+# not. This pins each requirement at its own floor and probes again.
+floors=$(sed -n 's/^\([A-Za-z0-9_.-]*\)>=\([0-9][^,]*\).*/\1==\2/p' "$dist/requirements.txt")
+[ -n "$floors" ] || { echo "no >= floors found in requirements.txt" >&2; exit 1; }
+docker run --rm -e PYTHONDONTWRITEBYTECODE=1 \
+  -e FLOORS="$floors" \
+  -v "$dist:/plugin:ro" \
+  -v "$host/scripts/import_probe.py:/import_probe.py:ro" \
+  -v dify-datasource-pip-floor:/root/.cache/pip \
+  "$image" sh -ec '
+    echo "$FLOORS" | pip install --quiet --disable-pip-version-check --root-user-action=ignore -r /dev/stdin
+    python /import_probe.py /plugin
+    echo "the declared floors import too:"
+    echo "$FLOORS" | sed "s/^/  /"
+  '
+
 case "$(uname -m)" in
   aarch64 | arm64) arch=arm64 ;;
   x86_64 | amd64) arch=amd64 ;;
