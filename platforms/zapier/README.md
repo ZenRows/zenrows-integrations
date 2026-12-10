@@ -213,8 +213,8 @@ version, then rendering for any reason, would point the directory back at the
 live integration with no output saying so, and the next push would reach
 production while whoever ran it believed otherwise. Without the file every
 command that acts on the app refuses and names `zapier-platform link`, which is
-the louder of the two failures. Link to app 189330, which the picker lists as
-ZenRows until the listing is renamed.
+the louder of the two failures. Link to app 189330; the picker lists it under
+whatever the listing's name is at the time.
 Promoting a version and migrating users off the old one are Zapier's own
 commands and are not automated from here.
 
