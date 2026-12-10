@@ -50,6 +50,14 @@ crawl discovers URLs, then delivers every page whose content came back. A crawl
 that finishes having matched no page is not an error; it imports nothing, and the
 usual cause is an include pattern that nothing matches.
 
+Two outcomes import fewer pages than you asked for without failing, and Dify has
+no way to show you a message about either. A crawl that runs past 30 minutes is
+stopped and delivers the pages it reached by then. A crawl that stops because the
+account ran out of credits, or the key hit its credit cap, delivers the pages it
+had already fetched. In both cases the import succeeds with fewer documents, so
+check the page count against what you expected, and read the crawl in your Zenrows
+account to see why it ended.
+
 ## Cost
 
 A job is billed after it runs, by the credits each page or task it fetches uses: 1 credit for a basic request, 5 with JavaScript rendering, 10 with premium proxies and 25 with both, the same on every plan.

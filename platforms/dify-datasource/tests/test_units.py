@@ -513,6 +513,37 @@ def test_discovery_deadline_delivers_what_is_there() -> None:
     check("the message names the crawl", "c_x" in outcome.message, True)
 
 
+@dataclass
+class StoppableClient(ContentLagsCursorClient):
+    """A crawl whose pages become readable once it is stopped, as production's do."""
+
+    stopped: list[str] = field(default_factory=list)
+    refuse_stop: bool = False
+
+    def stop(self, crawl_id: str) -> None:
+        if self.refuse_stop:
+            raise CrawlAPIError(409, None, b"", retry_after=None)
+        self.stopped.append(crawl_id)
+        self.cursor_spent = True
+
+
+def test_the_deadline_stops_the_crawl() -> None:
+    client = StoppableClient()
+    _, run = drain(run_crawl(client, "c_x", sleep=lambda _: None, deadline=0.0))
+
+    check("the crawl is stopped, so it bills no further pages", client.stopped, ["c_x"])
+    check("the pages reached by then are still delivered", len(run.pages), len(URLS))
+    check("the outcome stays partial", run.outcome.delivery, Delivery.DELIVER_PARTIAL)
+
+
+def test_a_refused_stop_still_finishes_the_import() -> None:
+    client = StoppableClient(refuse_stop=True)
+    _, run = drain(run_crawl(client, "c_x", sleep=lambda _: None, deadline=0.0))
+
+    check("a stop the API refuses does not end the run", run.outcome.delivery, Delivery.DELIVER_PARTIAL)
+    check("the message still names the crawl", "c_x" in run.outcome.message, True)
+
+
 # --- starting the crawl --------------------------------------------------
 
 

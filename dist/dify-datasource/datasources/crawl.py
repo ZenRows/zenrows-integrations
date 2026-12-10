@@ -186,9 +186,8 @@ def timed_out_outcome(crawl_id: str) -> Outcome:
     minutes = int(DISCOVERY_DEADLINE_SECONDS // 60)
     return Outcome(
         Delivery.DELIVER_PARTIAL,
-        f"Crawl {crawl_id} was still running after {minutes} minutes. This "
-        "import holds the pages it had reached by then; the crawl itself "
-        "keeps going.",
+        f"Crawl {crawl_id} was still running after {minutes} minutes, so it "
+        "was stopped. This import holds the pages it had reached by then.",
     )
 
 
@@ -347,6 +346,14 @@ def run_crawl(
 ) -> Generator[Progress, None, CrawlRun]:
     """Discover every URL, then collect the pages, yielding progress."""
     discovered = yield from discover(client, crawl_id, sleep=sleep, deadline=deadline)
+    if discovered.timed_out:
+        # Past the deadline nothing we collect will grow, but the crawl would
+        # keep fetching and billing pages this import can never deliver. Stop
+        # is idempotent, and a crawl that already ended answers as it ended.
+        try:
+            client.stop(crawl_id)
+        except CrawlAPIError as error:
+            _log.warning("could not stop crawl %s: %s", crawl_id, error)
     pages = collect(client, crawl_id)
     outcome = (
         timed_out_outcome(crawl_id)
