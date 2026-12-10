@@ -207,3 +207,11 @@ this repo, so bump that line in the same pull request that does the push.
 The push itself is a person's job, from `dist/zapier/`, after `zapier link`.
 Promoting a version and migrating users off the old one are Zapier's own
 commands and are not automated from here.
+
+`dist/zapier/.gitignore` is rendered, not hand-written. `zapier-platform push`
+reads it when it builds `source.zip`, the readable copy Zapier keeps beside the
+bundle that runs; without it the upload carries `node_modules`, and the only
+sign is a warning on the terminal of whoever pushed. `build.zip`, the bundle
+that actually runs, is built separately and is not filtered by that file, so
+leaving dependencies out of `source.zip` costs nothing. `.env` and every `.zip`
+are dropped by the CLI whatever the file says.

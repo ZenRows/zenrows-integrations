@@ -211,5 +211,12 @@ ${entries(all, "Create")}  },
     2,
   )}\n`;
 
+  // zapier-platform push reads this when it builds source.zip, the copy of the
+  // app a human can read back from Zapier. Without it the upload carries
+  // node_modules. build.zip, the bundle that actually runs, is built separately
+  // and is not filtered by this file, so excluding dependencies here is safe.
+  // .env and every .zip are already dropped unconditionally by the CLI itself.
+  files[".gitignore"] = "node_modules/\n";
+
   return files;
 }
