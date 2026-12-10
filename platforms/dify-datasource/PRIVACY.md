@@ -57,6 +57,8 @@ Use of Zenrows is governed by the Zenrows Terms and Conditions
 - You are responsible for having the right to crawl, store and use the content you import, under the
   laws that apply to you and the terms of the websites you crawl.
 
+Zenrows is ISO 27001 certified and SOC 2 Type II audited; details at https://trust.zenrows.com.
+
 ## Contact
 
 Privacy and compliance questions: support@zenrows.com
