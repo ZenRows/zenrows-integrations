@@ -213,5 +213,7 @@ reads it when it builds `source.zip`, the readable copy Zapier keeps beside the
 bundle that runs; without it the upload carries `node_modules`, and the only
 sign is a warning on the terminal of whoever pushed. `build.zip`, the bundle
 that actually runs, is built separately and is not filtered by that file, so
-leaving dependencies out of `source.zip` costs nothing. `.env` and every `.zip`
-are dropped by the CLI whatever the file says.
+leaving dependencies out of `source.zip` costs nothing. The CLI drops an exact
+`.env` and every `.zip` whatever the file says, but it matches by suffix, so
+`.env.local` and `.env.production` would reach `source.zip` if this file did
+not name them, and `zapier-platform invoke` writes a `.env` in this directory.

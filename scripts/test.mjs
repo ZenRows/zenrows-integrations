@@ -525,10 +525,12 @@ test("Zapier gets a create per offered endpoint, and index.js lists the hidden l
 // Without the file the upload carries node_modules, and the only sign is a
 // warning printed at push time, which nobody is watching. build.zip, the bundle
 // that actually runs, is built separately and is not filtered by it.
-test("the Zapier app ships a .gitignore keeping node_modules out of source.zip", () => {
+test("the Zapier app ships a .gitignore keeping node_modules and env files out of source.zip", () => {
   const r = run({}, {}, ["dist/zapier/.gitignore"]);
   assert.ok(r.ok, r.out);
-  assert.match(r.dist("dist/zapier/.gitignore"), /^node_modules\/$/m);
+  const gitignore = r.dist("dist/zapier/.gitignore");
+  assert.match(gitignore, /^node_modules\/$/m);
+  assert.match(gitignore, /^\.env\*$/m);
 });
 // Each generated create ships a sample, so the Zap editor offers field names
 // before the action has ever run. The sample is a real production response,
