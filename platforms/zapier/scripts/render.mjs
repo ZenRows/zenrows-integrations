@@ -211,5 +211,14 @@ ${entries(all, "Create")}  },
     2,
   )}\n`;
 
+  // zapier-platform push reads this when it builds source.zip, the copy of the
+  // app a human can read back from Zapier. Without it the upload carries
+  // node_modules. build.zip, the bundle that actually runs, is built separately
+  // and is not filtered by this file, so excluding dependencies here is safe.
+  // The CLI drops an exact .env and every .zip itself, but it matches by
+  // suffix, so .env.local and .env.production reach source.zip unless this file
+  // names them. zapier-platform invoke writes a .env here.
+  files[".gitignore"] = "node_modules/\n.env*\n";
+
   return files;
 }
