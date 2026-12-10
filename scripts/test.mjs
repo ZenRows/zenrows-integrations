@@ -541,6 +541,21 @@ test("the Zapier app ships a .gitignore keeping node_modules and env files out o
 // without user-facing notes is a promotion that stops after the push has
 // already happened. The pattern is the CLI's own
 // (src/utils/changelog.js), so this fails here rather than there.
+// dist/<host>/CHANGELOG.md is release-please's on the hosts this repo releases,
+// so the render keeps the committed copy rather than dropping it. A host that
+// writes its own changelog has to win that, or its source file is inert: the
+// first copy to land in dist/ is frozen and every later edit is dropped with no
+// error anywhere. Zapier is such a host, and this repo does not release it.
+test("a host's own CHANGELOG.md beats the committed copy, and a host without one keeps it", () => {
+  const own = "# Piece\n\n## 9.9.9\n\nWritten in platforms/.\n";
+  const stale = "# Piece\n\n## 0.0.1\n\nFrozen in dist/.\n";
+  const wins = run({ ...piece, "platforms/piece/CHANGELOG.md": own, "dist/piece/CHANGELOG.md": stale }, {}, ["dist/piece/CHANGELOG.md"]);
+  assert.ok(wins.ok, wins.out);
+  assert.equal(wins.dist("dist/piece/CHANGELOG.md"), own);
+  const kept = run({ ...piece, "dist/piece/CHANGELOG.md": stale }, {}, ["dist/piece/CHANGELOG.md"]);
+  assert.ok(kept.ok, kept.out);
+  assert.equal(kept.dist("dist/piece/CHANGELOG.md"), stale);
+});
 test("the Zapier changelog has a section for the version the app ships", () => {
   const r = run({}, {}, ["dist/zapier/CHANGELOG.md", "dist/zapier/package.json"]);
   assert.ok(r.ok, r.out);
