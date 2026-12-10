@@ -531,6 +531,22 @@ test("the Zapier app ships a .gitignore keeping node_modules and env files out o
   const gitignore = r.dist("dist/zapier/.gitignore");
   assert.match(gitignore, /^node_modules\/$/m);
   assert.match(gitignore, /^\.env\*$/m);
+  // These two are for git, not for Zapier: a push and an npm install both write
+  // into this generated directory, and the tree should stay clean.
+  assert.match(gitignore, /^build\/$/m);
+  assert.match(gitignore, /^package-lock\.json$/m);
+});
+// zapier-platform promote reads CHANGELOG.md out of the directory it runs in
+// and refuses a version that has no section of its own, so a version bumped
+// without user-facing notes is a promotion that stops after the push has
+// already happened. The pattern is the CLI's own
+// (src/utils/changelog.js), so this fails here rather than there.
+test("the Zapier changelog has a section for the version the app ships", () => {
+  const r = run({}, {}, ["dist/zapier/CHANGELOG.md", "dist/zapier/package.json"]);
+  assert.ok(r.ok, r.out);
+  const { version } = JSON.parse(r.dist("dist/zapier/package.json"));
+  const heading = new RegExp(`^#{1,4} .*${version.split(".").join("\\.")}`, "m");
+  assert.match(r.dist("dist/zapier/CHANGELOG.md"), heading, `no heading for ${version}`);
 });
 // Each generated create ships a sample, so the Zap editor offers field names
 // before the action has ever run. The sample is a real production response,
