@@ -38,7 +38,7 @@ content it fetches for you is covered by the Zenrows Terms and Conditions
 
 The plugin retains nothing between runs: no database, no cache and no persistent storage. Deleting the
 imported documents in Dify removes them from your knowledge base; the crawl and its pages stay on your
-Zenrows account, where they remain readable until Zenrows removes them.
+Zenrows account and are not deleted automatically.
 Your API key belongs to your Zenrows account, not to Dify; removing the credential in Dify stops the
 plugin using it, and you can rotate, disable or delete the key itself in your Zenrows account.
 Data held by Zenrows is governed by the Zenrows Terms and the Data Processing Agreement linked above.
