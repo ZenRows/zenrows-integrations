@@ -205,6 +205,16 @@ is no release-please entry for this host, because the app is not released from
 this repo, so bump that line in the same pull request that does the push.
 
 The push itself is a person's job, from `dist/zapier/`, after `zapier link`.
+
+`.zapierapprc`, the file `zapier-platform link` writes to point a directory at
+one integration, is deliberately neither rendered nor committed. Rendering it
+would rewrite it on every `npm run render`: linking to a throwaway app to test a
+version, then rendering for any reason, would point the directory back at the
+live integration with no output saying so, and the next push would reach
+production while whoever ran it believed otherwise. Without the file every
+command that acts on the app refuses and names `zapier-platform link`, which is
+the louder of the two failures. Link to app 189330, which the picker lists as
+ZenRows until the listing is renamed.
 Promoting a version and migrating users off the old one are Zapier's own
 commands and are not automated from here.
 
