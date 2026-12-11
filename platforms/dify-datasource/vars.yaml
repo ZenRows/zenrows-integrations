@@ -1,0 +1,17 @@
+# A code host: the Zenrows Crawl data source plugin for Dify Knowledge, rendered
+# into dist/dify-datasource/ exactly as the .difypkg is built from it.
+kind: code
+host: "Dify"
+host_full: "Dify Knowledge"
+# The image scripts/check.sh packages, validates and unit-tests the plugin in.
+# Its Python is the one manifest.yaml's runner declares, so the gate cannot pass
+# on a Python the plugin will never run on. Moving it is its own pull request.
+python_image: "python:3.12.16-slim-bookworm"
+# The dify-plugin-daemon release whose CLI builds the .difypkg. Pinned so a new
+# packager of theirs fails on the pull request that moves it.
+dify_cli: "0.6.17"
+# The langgenius/dify-marketplace-toolkit commit whose validate-difypkg.py runs
+# the Marketplace's own package checks. Pinned for the same reason: their checks
+# get stricter over time, and that should land as a red run on its own pull
+# request rather than on an unrelated one.
+marketplace_toolkit: "83ee707c1dde758678f94a311f15b42d74f8c402"

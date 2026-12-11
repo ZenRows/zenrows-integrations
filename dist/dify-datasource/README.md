@@ -1,0 +1,69 @@
+# Zenrows Crawl for Dify Knowledge
+
+Import a website into a Dify knowledge base. You give the data source a start URL;
+Zenrows Crawl walks the public pages under it and hands each one to Dify as
+Markdown, with a title and a short description.
+
+Source: https://github.com/ZenRows/zenrows-integrations/tree/main/dist/dify-datasource
+
+## Installation and setup
+
+1. Install the plugin in your Dify workspace.
+2. Open **Knowledge** and create a knowledge base from a **Website** source.
+3. Pick **Zenrows Crawl** and paste your Zenrows API key when Dify asks for the
+   credential. Dify stores it encrypted in your workspace.
+
+## Credentials
+
+The plugin needs one credential, your Zenrows API key, which you will find in the
+[Zenrows dashboard](https://app.zenrows.com/). Saving it reads your subscription
+details, so connecting the data source uses no credits. Don't have an account?
+[Sign up here](https://app.zenrows.com/register).
+
+## Connection requirements
+
+The plugin talks to one host, `api.zenrows.com`, over HTTPS, and to nothing else.
+A self-hosted Dify behind an outbound proxy or an allowlist has to let that host
+through. The plugin opens no inbound port and needs no webhook.
+
+## Usage
+
+Fill in the form Dify shows for the data source:
+
+| Field | What it does |
+|---|---|
+| Start URL | The page the crawl starts from. The crawl stays on its domain and subdomains. |
+| URL patterns to include | Keep only URLs containing one of these comma-separated substrings. |
+| URL patterns to exclude | Drop URLs containing one of these. An exclude wins over an include. |
+| Maximum crawl depth | Link hops to follow from the start URL. Empty means no depth limit. |
+| Maximum pages to crawl | Where the crawl stops. Defaults to 10. |
+
+For example, to import a documentation site's guides and nothing else, start from
+`https://example.com/docs/`, include `/docs/`, and exclude `/docs/changelog/`.
+
+An include pattern also decides which links the crawl opens, not only which pages
+it keeps. If the pages you want are linked from a listing page on another path,
+include that path too, or the crawl never reaches them.
+
+Dify imports the crawl as it runs: the data source reports progress while the
+crawl discovers URLs, then delivers every page whose content came back. A crawl
+that finishes having matched no page is not an error; it imports nothing, and the
+usual cause is an include pattern that nothing matches.
+
+Some outcomes import fewer pages than you asked for without failing, and Dify has
+no way to show you a message about any of them. A crawl that runs past 30 minutes
+is stopped and delivers the pages it reached by then. A crawl that stops because
+the account ran out of credits, or the key hit its credit cap, delivers the pages
+it had already fetched. A page whose own fetch failed is left out of the import.
+In each case the import succeeds with fewer documents, so check the page count
+against what you expected, and read the crawl in your Zenrows account to see why
+it ended.
+
+## Cost
+
+A job is billed after it runs, by the credits each page or task it fetches uses: 1 credit for a basic request, 5 with JavaScript rendering, 10 with premium proxies and 25 with both, the same on every plan.
+
+## Support
+
+- Documentation: https://docs.zenrows.com
+- Contact: support@zenrows.com

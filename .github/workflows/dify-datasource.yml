@@ -1,0 +1,46 @@
+name: Dify data source plugin
+
+# The gate that decides whether this plugin may be published is Dify's, so
+# check.sh runs theirs: it packages dist/dify-datasource/ with the pinned Dify
+# CLI and runs the Marketplace toolkit's own package checks over the archive,
+# after the plugin's unit checks on the Python its runner declares.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - platforms/dify-datasource/**
+      - dist/dify-datasource/**
+      - shared/text/**
+      - scripts/**
+      - .github/workflows/dify-datasource.yml
+  pull_request:
+    paths:
+      - platforms/dify-datasource/**
+      - dist/dify-datasource/**
+      - shared/text/**
+      - scripts/**
+      - .github/workflows/dify-datasource.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Package and validate for the Marketplace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      # The pins check.sh reads live in the host's vars.yaml, so a bump there
+      # invalidates the cache on its own.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-dify-datasource-${{ hashFiles('platforms/dify-datasource/vars.yaml') }}
+          restore-keys: pip-dify-datasource-
+      # Committed without the exec bit, like the other hosts' scripts.
+      - run: bash platforms/dify-datasource/scripts/check.sh
