@@ -357,10 +357,16 @@ def stop_quietly(client: ZenRowsCrawlClient, crawl_id: str) -> None:
     A crawl left running keeps fetching and billing pages that no import will
     ever deliver. Stop is idempotent, and one that already ended answers as it
     ended, so this is safe to call on any path out.
+
+    Every failure is swallowed, not only `CrawlAPIError`: the SDK raises that
+    for a response it received, while a connection that never got one surfaces
+    as the underlying `httpx` error. Letting one out of here would replace the
+    exception the caller is already carrying out, including the `GeneratorExit`
+    Dify sends when it cancels an import.
     """
     try:
         client.stop(crawl_id)
-    except CrawlAPIError as error:
+    except Exception as error:
         _log.warning("could not stop crawl %s: %s", crawl_id, error)
 
 

@@ -183,6 +183,7 @@ from datasources.crawl import (  # noqa: E402
     Outcome,
     Page,
     Progress,
+    ZenrowsCrawlDatasource,
     build_create_kwargs,
     create_crawl,
     discover,
@@ -191,9 +192,11 @@ from datasources.crawl import (  # noqa: E402
     redact,
     run_crawl,
     split_patterns,
+    stop_quietly,
     summarize,
     timed_out_outcome,
 )
+import datasources.crawl as crawl_module  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -548,6 +551,115 @@ def test_a_refused_stop_still_finishes_the_import() -> None:
 
     check("a stop the API refuses does not end the run", run.outcome.delivery, Delivery.DELIVER_PARTIAL)
     check("the message still names the crawl", "c_x" in run.outcome.message, True)
+
+
+# --- the ways out of an import -------------------------------------------
+# Every exit calls `stop_quietly`, so a crawl the host walked away from stops
+# billing for pages nobody will read. These pin that it is called on each way
+# out, and that it cannot itself raise on the way.
+
+
+class _TransportFailure(Exception):
+    """Stands in for `httpx.ConnectError`.
+
+    The SDK raises `CrawlAPIError` for a response it received. A connection
+    that never got one fails with the underlying `httpx` error instead, which
+    is an ordinary exception and not a `CrawlAPIError`.
+    """
+
+
+@dataclass
+class _RefusingStopClient:
+    failure: BaseException
+    attempts: int = 0
+
+    def stop(self, crawl_id: str) -> None:
+        self.attempts += 1
+        raise self.failure
+
+
+def test_stop_quietly_swallows_a_network_failure() -> None:
+    client = _RefusingStopClient(_TransportFailure("connection refused"))
+    escaped: BaseException | None = None
+    try:
+        stop_quietly(client, "c_x")
+    except BaseException as error:  # noqa: BLE001 - whether one escapes is the check
+        escaped = error
+
+    check("a transport failure does not escape stop_quietly", escaped, None)
+    check("the stop was attempted", client.attempts, 1)
+
+
+class _ExitPathClient(ContentLagsCursorClient):
+    """Reports progress once, then fails or waits, as the check asks."""
+
+    def __init__(self, fail_with: BaseException | None = None) -> None:
+        super().__init__()
+        self.fail_with = fail_with
+        self.stops: list[str] = []
+
+    def __enter__(self) -> "_ExitPathClient":
+        return self
+
+    def __exit__(self, *exception: Any) -> bool:
+        return False
+
+    def create(self, **body: Any) -> _Crawl:
+        return _Crawl("c_exit")
+
+    def get(
+        self, crawl_id: str, *, cursor: str | None = None, limit: int | None = None
+    ) -> _CrawlPage:
+        if self.fail_with is not None:
+            raise self.fail_with
+        return super().get(crawl_id, cursor=cursor, limit=limit)
+
+    def stop(self, crawl_id: str) -> None:
+        self.stops.append(crawl_id)
+
+
+class _Runtime:
+    def __init__(self, api_key: str) -> None:
+        self.credentials = {"api_key": api_key}
+
+
+def _wired_to(client: _ExitPathClient) -> ZenrowsCrawlDatasource:
+    """The datasource, talking to `client` instead of the real SDK."""
+    source = ZenrowsCrawlDatasource()
+    source.runtime = _Runtime("zr_test_key")
+    crawl_module.ZenRowsCrawlClient = lambda api_key, **kwargs: client
+    return source
+
+
+def test_an_api_error_mid_discovery_stops_the_crawl() -> None:
+    client = _ExitPathClient(fail_with=CrawlAPIError(500, code="internal_error"))
+    original = crawl_module.ZenRowsCrawlClient
+    reported = ""
+    try:
+        source = _wired_to(client)
+        try:
+            drain(source._get_website_crawl({"url": "https://example.com/"}))
+        except ValueError as error:
+            reported = str(error)
+    finally:
+        crawl_module.ZenRowsCrawlClient = original
+
+    check("the crawl is stopped once", client.stops, ["c_exit"])
+    check("the API's own message reaches the host", "internal_error" in reported, True)
+
+
+def test_closing_the_generator_stops_the_crawl() -> None:
+    client = _ExitPathClient()
+    original = crawl_module.ZenRowsCrawlClient
+    try:
+        source = _wired_to(client)
+        pages = source._get_website_crawl({"url": "https://example.com/"})
+        next(pages)
+        pages.close()
+    finally:
+        crawl_module.ZenRowsCrawlClient = original
+
+    check("cancelling the import stops the crawl once", client.stops, ["c_exit"])
 
 
 # --- starting the crawl --------------------------------------------------
