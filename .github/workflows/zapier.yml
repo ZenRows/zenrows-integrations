@@ -14,6 +14,8 @@ on:
       - dist/zapier/**
       - shared/**
       - scripts/**
+      - package.json
+      - package-lock.json
       - .github/workflows/zapier.yml
   pull_request:
     paths:
@@ -21,6 +23,8 @@ on:
       - dist/zapier/**
       - shared/**
       - scripts/**
+      - package.json
+      - package-lock.json
       - .github/workflows/zapier.yml
 permissions:
   contents: read
