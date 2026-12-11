@@ -218,7 +218,15 @@ ${entries(all, "Create")}  },
   // The CLI drops an exact .env and every .zip itself, but it matches by
   // suffix, so .env.local and .env.production reach source.zip unless this file
   // names them. zapier-platform invoke writes a .env here.
-  files[".gitignore"] = "node_modules/\n.env*\n";
+  //
+  // build/ and the lockfile are here for git rather than for Zapier, which
+  // already skips anything under build/ and every .zip: a push writes
+  // build/build.zip and build/source.zip into this generated directory, and
+  // npm install writes package-lock.json, so without these lines whoever pushes
+  // is left with a dirty tree in a directory nobody edits by hand. Losing the
+  // lockfile from source.zip costs nothing, since node_modules is gone from it
+  // anyway and package.json pins the one dependency.
+  files[".gitignore"] = "node_modules/\n.env*\nbuild/\npackage-lock.json\n";
 
   return files;
 }
