@@ -12,10 +12,16 @@ const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 await prepareRender();
 const expected = new Map();
 for (const host of only.length ? only : hosts()) {
-  for (const [file, buf] of renderHost(host)) expected.set(`dist/${host}/${file}`, buf);
-  // release-please writes dist/<host>/CHANGELOG.md on each release; keep it as committed.
+  const rendered = renderHost(host);
+  for (const [file, buf] of rendered) expected.set(`dist/${host}/${file}`, buf);
+  // release-please writes dist/<host>/CHANGELOG.md on each release; keep it as
+  // committed, unless the host renders one of its own. Zapier does: its promote
+  // reads dist/zapier/CHANGELOG.md and refuses a version with no section there,
+  // and this repo does not release that host, so nothing else writes the file.
+  // Without this, a host's own changelog is frozen at whatever first landed in
+  // dist/ and every later edit to its source is silently dropped.
   const changelog = join(distDir, host, "CHANGELOG.md");
-  if (existsSync(changelog)) expected.set(`dist/${host}/CHANGELOG.md`, readFileSync(changelog));
+  if (!rendered.has("CHANGELOG.md") && existsSync(changelog)) expected.set(`dist/${host}/CHANGELOG.md`, readFileSync(changelog));
 }
 expected.set("README.md", hostsList());
 

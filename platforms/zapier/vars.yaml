@@ -1,0 +1,27 @@
+# A code host: the Zenrows app for Zapier, rendered into dist/zapier/ exactly as
+# zapier push uploads it.
+kind: code
+host: "Zapier"
+host_full: "Zapier"
+# The version Zapier stores each push under. The app is not released from this
+# repo, so it has no .release-please-manifest.json entry and no {{version}};
+# bump this line in the pull request that pushes, and leave upload: out, since a
+# host with no release can never post an upload reminder.
+app_version: "1.3.0"
+# The Zapier runtime the app declares. It is pinned, and moving it is its own
+# PR, so a break caused by their newer core shows up on that PR and not on an
+# unrelated one.
+zapier_platform_core: "18.6.0"
+# The CLI that scripts/check.sh runs Zapier's own checks with. Pinned for the
+# same reason as the core: a new one of theirs fails on its own pull request.
+zapier_platform_cli: "19.3.0"
+
+# The name of the generated action for the fetch endpoint, which
+# shared/actions.yaml's {{tool:fetch}} reads as. Zapier's publishing requirement
+# 1.7 keeps the words "scrape" and "scraping" out of what a user reads, so this
+# is Fetch Page where Activepieces calls the same endpoint Scrape URL.
+fetch_action_name: "Fetch Page"
+# Parameters that take more than a line of text, so their field is Zapier's
+# multi-line text box rather than its one-line string box. A name no endpoint we
+# offer takes fails the render.
+text_fields: [css_extractor, js_instructions, extract_fields, json_response]

@@ -9,7 +9,7 @@ export const getBatchTaskContentAction = createAction({
   name: "get_batch_task_content",
   classification: "READ",
   displayName: "Get Batch Task Content",
-  description: "Get the scraped page of one task in a batch job's latest run.",
+  description: "Get the fetched page of one task in a batch job's latest run.",
   audience: 'both',
   aiMetadata: {
     description: "Returns what one task of a batch job scraped: HTML, Markdown or JSON, depending on the job's zenrows_params. A task still processing answers 409 task_not_ready. Safe to retry. This call uses no credits.",

@@ -7,10 +7,11 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse as parseYaml } from "yaml";
-import { openapi, root } from "./lib.mjs";
+import { apiEndpoints, openapi, root } from "./lib.mjs";
 
 // Every tracked file (-z keeps non-ASCII names as they are), so catalogs at the
 // top of the repo (.claude-plugin/, …) come too. One deleted locally is left out.
@@ -153,6 +154,20 @@ test("an upload: link Slack can't show fails", () => {
   const vars = readFileSync(join(root, "platforms/copilot/vars.yaml"), "utf8").replace(/^upload:.*\n/m, "");
   for (const upload of ['upload:\n  to: X\n  url: "https://a b"\n', 'upload:\n  to: X\n  url: "https://a|b"\n', 'upload:\n  to: "A | B"\n  url: https://example.com\n']) {
     fails({ "platforms/copilot/vars.yaml": vars + upload }, "copilot: vars.yaml upload: must be false")();
+  }
+});
+test("approval: true or false passes", () => {
+  passes({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval: true\n" })();
+  passes({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval: false\n" })();
+});
+test("an approval: that isn't true or false fails", () => {
+  fails({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval: yes\n" }, 'piece: vars.yaml approval: is "yes", expected true or false')();
+  fails({ ...piece, "platforms/piece/vars.yaml": 'host_full: Piece\nkind: code\napproval: "true"\n' }, 'piece: vars.yaml approval: is "true", expected true or false')();
+  fails({ ...piece, "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\napproval:\n" }, "piece: vars.yaml approval: is null, expected true or false")();
+});
+test("a misspelt approval: fails", () => {
+  for (const key of ["aproval", "approve", "approvals", "require_approval"]) {
+    fails({ ...piece, "platforms/piece/vars.yaml": `host_full: Piece\nkind: code\n${key}: true\n` }, `piece: vars.yaml has ${key}:, did you mean approval:?`)();
   }
 });
 test("an unknown kind fails", () => {
@@ -495,6 +510,275 @@ test("a render script fills a template's variables and snippets", () => {
   const r = run(renders('export default ({ fill }) => ({ "note.txt": fill("{{host_full}}: {{< cost}}") });\n', { "shared/text/cost.md": "One credit.\n" }), tokenSpec, ["dist/piece/note.txt"]);
   assert.ok(r.ok, r.out);
   assert.equal(r.dist("dist/piece/note.txt"), "Piece: One credit.");
+});
+
+// Zapier writes one create per offered endpoint (platforms/zapier/scripts/render.mjs)
+// beside the three legacy creates, which are hidden and must not change.
+const zapierVars = (textFields) => ({
+  "platforms/zapier/vars.yaml": readFileSync(join(root, "platforms/zapier/vars.yaml"), "utf8").replace(/^text_fields: .*$/m, textFields),
+});
+const legacyZapierCreates = ["scrape_url", "scrape_url_html", "scrape_url_selectors"];
+test("a text_fields name no offered endpoint takes fails the Zapier render", fails(
+  zapierVars("text_fields: [nope]"),
+  'platforms/zapier/scripts/render.mjs: vars.yaml text_fields names "nope", but the API spec takes no "nope" in any endpoint we offer',
+));
+test("a legacy Zapier create the generated index.js lists but the host doesn't have fails the render", fails(
+  { "platforms/zapier/creates/scrape_url_html.js": null },
+  "platforms/zapier/scripts/render.mjs: index.js lists creates/scrape_url_html.js, but platforms/zapier/creates/ has no such file",
+));
+test("Zapier gets a create per offered endpoint, and index.js lists the hidden legacy ones too", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id);
+  const create = (id) => `dist/zapier/creates/${id}.js`;
+  const r = run({}, {}, ["dist/zapier/index.js", ...[...legacyZapierCreates, ...generated].map(create)]);
+  assert.ok(r.ok, r.out);
+  const index = r.dist("dist/zapier/index.js");
+  for (const id of generated) {
+    assert.ok(r.dist(create(id)), `${create(id)} is missing`);
+    assert.ok(index.includes(`require('./creates/${id}.js')`), index);
+  }
+  for (const id of legacyZapierCreates) {
+    assert.ok(r.dist(create(id)).includes("    hidden: true,"), `${create(id)} should be hidden`);
+    assert.ok(index.includes(`require('./creates/${id}.js')`), index);
+  }
+  assert.ok(r.dist(create("fetch")).includes('label: "Fetch Page"'), r.dist(create("fetch")));
+});
+// zapier-platform push reads dist/zapier/.gitignore when it builds source.zip,
+// the readable copy of the app Zapier keeps alongside the running bundle.
+// Without the file the upload carries node_modules, and the only sign is a
+// warning printed at push time, which nobody is watching. build.zip, the bundle
+// that actually runs, is built separately and is not filtered by it.
+test("the Zapier app ships a .gitignore keeping node_modules and env files out of source.zip", () => {
+  const r = run({}, {}, ["dist/zapier/.gitignore"]);
+  assert.ok(r.ok, r.out);
+  const gitignore = r.dist("dist/zapier/.gitignore");
+  assert.match(gitignore, /^node_modules\/$/m);
+  assert.match(gitignore, /^\.env\*$/m);
+  // These two are for git, not for Zapier: a push and an npm install both write
+  // into this generated directory, and the tree should stay clean.
+  assert.match(gitignore, /^build\/$/m);
+  assert.match(gitignore, /^package-lock\.json$/m);
+});
+// zapier-platform promote reads CHANGELOG.md out of the directory it runs in
+// and refuses a version that has no section of its own, so a version bumped
+// without user-facing notes is a promotion that stops after the push has
+// already happened. The pattern is the CLI's own
+// (src/utils/changelog.js), so this fails here rather than there.
+// dist/<host>/CHANGELOG.md is release-please's on the hosts this repo releases,
+// so the render keeps the committed copy rather than dropping it. A host that
+// writes its own changelog has to win that, or its source file is inert: the
+// first copy to land in dist/ is frozen and every later edit is dropped with no
+// error anywhere. Zapier is such a host, and this repo does not release it.
+test("a host's own CHANGELOG.md beats the committed copy, and a host without one keeps it", () => {
+  const own = "# Piece\n\n## 9.9.9\n\nWritten in platforms/.\n";
+  const stale = "# Piece\n\n## 0.0.1\n\nFrozen in dist/.\n";
+  const wins = run({ ...piece, "platforms/piece/CHANGELOG.md": own, "dist/piece/CHANGELOG.md": stale }, {}, ["dist/piece/CHANGELOG.md"]);
+  assert.ok(wins.ok, wins.out);
+  assert.equal(wins.dist("dist/piece/CHANGELOG.md"), own);
+  const kept = run({ ...piece, "dist/piece/CHANGELOG.md": stale }, {}, ["dist/piece/CHANGELOG.md"]);
+  assert.ok(kept.ok, kept.out);
+  assert.equal(kept.dist("dist/piece/CHANGELOG.md"), stale);
+});
+test("the Zapier changelog has a section for the version the app ships", () => {
+  const r = run({}, {}, ["dist/zapier/CHANGELOG.md", "dist/zapier/package.json"]);
+  assert.ok(r.ok, r.out);
+  const { version } = JSON.parse(r.dist("dist/zapier/package.json"));
+  const heading = new RegExp(`^#{1,4} .*${version.split(".").join("\\.")}`, "m");
+  assert.match(r.dist("dist/zapier/CHANGELOG.md"), heading, `no heading for ${version}`);
+});
+// Each generated create ships a sample, so the Zap editor offers field names
+// before the action has ever run. The sample is a real production response,
+// trimmed, in platforms/zapier/scripts/samples/<id>.json. An endpoint we have no
+// captured response for is named here with why, and inventing one for it would
+// put made-up fields in front of whoever maps the action's output. This is where
+// the coverage lives rather than in the Zapier render, because the render runs
+// in every case above, two dozen of which use a stub spec whose endpoints have
+// no captured response at all.
+const zapierNoSample = {};
+test("every generated Zapier create ships a sample, bar the ones named as having no capture", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id);
+  const create = (id) => `dist/zapier/creates/${id}.js`;
+  const r = run({}, {}, generated.map(create));
+  assert.ok(r.ok, r.out);
+  for (const id of generated) {
+    const declared = r.dist(create(id)).includes("\n    sample: ");
+    if (id in zapierNoSample) assert.ok(!declared, `${create(id)} declares a sample, but zapierNoSample excuses it: ${zapierNoSample[id]}`);
+    else assert.ok(declared, `${create(id)} declares no sample; add platforms/zapier/scripts/samples/${id}.json, or name it in zapierNoSample with why`);
+  }
+  for (const id of Object.keys(zapierNoSample)) {
+    assert.ok(generated.includes(id), `zapierNoSample names ${id}, which is not an endpoint we offer`);
+  }
+});
+
+// A trigger is hand-written, one file per key in platforms/zapier/triggers/, and
+// platforms/zapier/scripts/render.mjs reads that folder rather than a list, so a
+// second trigger reaches index.js by existing. Nothing generates a sample for
+// one, so the coverage the generated creates get above has to be asserted here
+// too. A trigger with no sample leaves whoever maps its output no field names
+// until the Zap has run once.
+test("a second hand-written Zapier trigger reaches index.js with no render change, and every trigger ships a sample", () => {
+  const stub = "module.exports = {\n  display: { description: 'Triggers on a stub.', hidden: false, label: 'Stub Event' },\n  key: 'stub_event',\n  noun: 'Event',\n  operation: { type: 'polling', sample: { id: '1' }, perform: () => [] },\n};\n";
+  const own = readdirSync(join(root, "platforms/zapier/triggers")).filter((file) => file.endsWith(".js"));
+  const r = run({ "platforms/zapier/triggers/stub_event.js": stub }, {}, ["dist/zapier/index.js", ...own.map((file) => `dist/zapier/triggers/${file}`)]);
+  assert.ok(r.ok, r.out);
+  const index = r.dist("dist/zapier/index.js");
+  assert.ok(index.includes("require('./triggers/stub_event.js')"), index);
+  assert.ok(index.includes("[stubEventTrigger.key]: stubEventTrigger,"), index);
+  for (const file of own) {
+    assert.ok(index.includes(`require('./triggers/${file}')`), index);
+    assert.ok(r.dist(`dist/zapier/triggers/${file}`).includes("\n    sample: "), `dist/zapier/triggers/${file} declares no sample`);
+  }
+});
+
+// Zapier's publishing requirement 1.7 rules out user-facing text that uses the
+// term "scraping", and says Zapier may remove an app that breaks it. The three
+// legacy creates keep "Scraping a URL" in their labels, because they are hidden
+// and because nothing in them may change, so they are named here rather than
+// swept under a looser pattern. Everything the render writes has to stay clear
+// of the word, and a description is the easy place to put it back.
+const zapierLegacyLabels = ["scrape_url", "scrape_url_html", "scrape_url_selectors"];
+test("nothing the Zapier render writes uses the term requirement 1.7 rules out", () => {
+  const generated = apiEndpoints(published, "scripts/test.mjs").map((e) => e.id).filter((id) => !zapierLegacyLabels.includes(id));
+  const triggers = readdirSync(join(root, "platforms/zapier/triggers")).filter((file) => file.endsWith(".js"));
+  const paths = [...generated.map((id) => `dist/zapier/creates/${id}.js`), ...triggers.map((file) => `dist/zapier/triggers/${file}`)];
+  const r = run({}, {}, paths);
+  assert.ok(r.ok, r.out);
+  for (const path of paths) {
+    const found = r.dist(path).match(/scrap\w*/i);
+    assert.equal(found, null, `${path} uses "${found && found[0]}", which Zapier's requirement 1.7 rules out`);
+  }
+});
+
+// Everything above drives the render. These drive what the built app runs at a
+// customer's request: the trigger's two paths and the client's shaping of a
+// response, loaded out of dist/zapier as Zapier uploads it. The pre-commit hook
+// keeps dist/ in step with its sources and "the repo as it is passes" renders
+// again, so the built file is what ships.
+const built = (path) => createRequire(import.meta.url)(join(root, "dist/zapier", path));
+
+// A response in the shape zapier-platform-core hands user code: headers is a
+// Headers instance, so it answers get() and returns undefined to indexing, and
+// getHeader reads it. The three legacy creates read the content type through
+// getHeader for that reason.
+const reply = (body, { status = 200, type = "application/json" } = {}) => {
+  const header = (name) => (String(name).toLowerCase() === "content-type" ? type : undefined);
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  return {
+    status,
+    headers: { get: header },
+    getHeader: header,
+    content: text,
+    json: typeof body === "string" ? undefined : body,
+    // An operation marked binary reads the body once, through these rather
+    // than through content.
+    text: async () => text,
+    buffer: async () => Buffer.from(text),
+    throwForStatus() {
+      if (status >= 400) throw new Error(`Zapier's own summary of HTTP ${status}`);
+    },
+  };
+};
+
+const stubZ = (responder) => {
+  const calls = [];
+  return { calls, request: async (options) => (calls.push(options), responder(options)) };
+};
+
+const bundle = (inputData = {}) => ({ inputData, authData: { apikey: "test-key" } });
+
+// A job as GET /jobs lists it. latestRun false is a job that has never run,
+// which the API returns as a null latest_run.
+const job = (id, status, updatedAt, { noRun = false, neverRan = false } = {}) => ({
+  job_id: `job_${id}`,
+  status: "closed",
+  latest_run: neverRan ? null : { run_id: noRun ? undefined : `run_${id}`, status, updated_at: updatedAt },
+});
+
+const trigger = () => built("triggers/job_finished.js").operation.perform;
+
+test("the Zapier trigger emits a run only once it has ended, keyed on the run and newest first", async () => {
+  const page = {
+    jobs: [
+      job("a", "completed", "2026-12-01T10:00:00Z"),
+      job("b", "running", "2026-12-01T11:00:00Z"),
+      job("c", "completed", "2026-12-01T09:00:00Z", { noRun: true }),
+      job("d", "failed", "2026-12-01T12:00:00Z"),
+      job("e", "completed", "2026-12-01T13:00:00Z", { neverRan: true }),
+    ],
+  };
+  const z = stubZ(() => reply(page));
+  const items = await trigger()(z, bundle());
+  // b is still running, c has no run to key on, e has never run.
+  assert.deepEqual(
+    items.map((item) => item.id),
+    ["run_d", "run_a"],
+    "a run that has not ended, one with no run id and a job that never ran all stay out, and what is left is newest first",
+  );
+  assert.equal(items[0].job_id, "job_d", "the item carries its job, keyed on the run");
+});
+
+test("the Zapier trigger reads the newest page when no job is named, and that one job when it is", async () => {
+  const page = stubZ(() => reply({ jobs: [job("a", "completed", "2026-12-01T10:00:00Z")] }));
+  await trigger()(page, bundle());
+  assert.ok(page.calls[0].url.endsWith("/jobs"), page.calls[0].url);
+  assert.equal(page.calls[0].params.limit, "100", "the page asks for the largest page the API serves");
+
+  const named = stubZ(() => reply(job("x", "completed", "2026-12-01T13:00:00Z")));
+  const items = await trigger()(named, bundle({ job_id: "job_x" }));
+  assert.ok(named.calls[0].url.endsWith("/jobs/job_x"), named.calls[0].url);
+  assert.equal(named.calls[0].params.limit, undefined, "naming a job drops the page's limit");
+  assert.deepEqual(items.map((item) => item.id), ["run_x"]);
+});
+
+test("the Zapier trigger emits nothing rather than a broken item", async () => {
+  const cases = {
+    "an empty page": [bundle(), { jobs: [] }],
+    "a page the API answered without a list": [bundle(), {}],
+    "a named job whose run has not ended": [bundle({ job_id: "job_y" }), job("y", "running", "2026-12-01T13:00:00Z")],
+    "a named job answered with a body that is not a job": [bundle({ job_id: "job_z" }), {}],
+  };
+  for (const [what, [where, body]] of Object.entries(cases)) {
+    assert.deepEqual(await trigger()(stubZ(() => reply(body)), where), [], what);
+  }
+});
+
+test("the Zapier client shapes a response by what the endpoint returns", async () => {
+  const object = { job_id: "job_a", status: "closed" };
+  assert.deepEqual(
+    await built("creates/get_batch_job.js").operation.perform(stubZ(() => reply(object)), bundle({ job_id: "job_a" })),
+    object,
+    "a JSON object is handed over as it came, so a Zap maps its fields directly",
+  );
+
+  const page = "<!doctype html><title>Hi</title>";
+  assert.deepEqual(
+    await built("creates/fetch.js").operation.perform(stubZ(() => reply(page, { type: "text/html" })), bundle({ url: "https://example.com/" })),
+    { data: page },
+    "text has no fields of its own, so it arrives under data",
+  );
+
+  const lines = '{"url":"https://a/","content":"<p>a</p>"}\n\n{"url":"https://b/","content":"<p>b</p>"}\n';
+  assert.deepEqual(
+    await built("creates/download_crawl.js").operation.perform(
+      stubZ(() => reply(lines, { type: "application/x-ndjson" })),
+      bundle({ crawl_id: "c_1" }),
+    ),
+    { data: [{ url: "https://a/", content: "<p>a</p>" }, { url: "https://b/", content: "<p>b</p>" }] },
+    "NDJSON is a list under data, blank lines and the trailing newline included",
+  );
+});
+
+test("a Zenrows error reaches the user as the sentence written for it", async () => {
+  const z = stubZ(() => reply({ code: "AUTH004", detail: "Not enough credits" }, { status: 402 }));
+  const failed = await built("creates/fetch.js")
+    .operation.perform(z, bundle({ url: "https://example.com/" }))
+    .then(() => null, (error) => error);
+  assert.ok(failed, "a 402 has to fail the step");
+  assert.match(failed.message, /AUTH004/);
+  assert.match(failed.message, /Top up or upgrade at https:\/\/app\.zenrows\.com\./, failed.message);
+  assert.doesNotMatch(failed.message, /Zapier's own summary/, failed.message);
+  // Core throws from inside z.request unless the request opts out, which would
+  // leave the payload unread and every hint under ERROR_HINTS unreachable.
+  assert.equal(z.calls[0].skipThrowForStatus, true, "the request has to opt out of core's own throw");
 });
 
 // release-please rewrites each JSON file it bumps as JSON.stringify(…, null, 2), so

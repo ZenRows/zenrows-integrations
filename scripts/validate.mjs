@@ -212,6 +212,18 @@ for (const host of hosts()) {
     errors.push(`${host}: vars.yaml mirror: is "${values.mirror}", expected <owner>/<repo>`);
   }
 
+  // The release workflow waits for a prod-approvers approval only when
+  // approval: is exactly true, so anything else that looks like a request for
+  // one (yes, "true", a misspelt key) would release without it.
+  if (values.approval !== undefined && typeof values.approval !== "boolean") {
+    errors.push(`${host}: vars.yaml approval: is ${JSON.stringify(values.approval)}, expected true or false`);
+  }
+  for (const key of Object.keys(values ?? {})) {
+    if (key !== "approval" && /ap+r+o+v/i.test(key)) {
+      errors.push(`${host}: vars.yaml has ${key}:, did you mean approval:?`);
+    }
+  }
+
   // Every released host says whether its releases are uploaded somewhere by
   // hand, so the release workflow knows whether to post a reminder. A host with
   // no release-please entry (a code host not released from here) never gets a
