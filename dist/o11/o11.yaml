@@ -18,6 +18,8 @@ listings:
     auth:
       kind: query
       queryParam: apikey
+    headers:
+      X-ZenRows-Client: o11
     endpoints:
       - id: fetch
         name: Fetch a page

@@ -19,6 +19,8 @@ listings:
     id: zenrows
     baseUrl: {{api:GET / server}}
     auth: { kind: query, queryParam: apikey }
+    # Zenrows reads it to tell o11's traffic from other callers'.
+    headers: { X-ZenRows-Client: o11 }
     endpoints: []
     coverage:
       observedAt: {{observed_at}}

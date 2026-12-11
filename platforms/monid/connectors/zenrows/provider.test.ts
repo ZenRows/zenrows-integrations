@@ -7,6 +7,7 @@ import {
     testBundle,
     testSealedUnit,
 } from "@shared/testing";
+import { directTransport, Engine } from "@monid/connector-engine";
 
 const SCRAPE = "zenrows#scrape";
 const EXTRACT = "zenrows#extract";
@@ -158,4 +159,29 @@ Deno.test("zenrows estimates: both endpoints price a configuration alike", async
         (await estimateEndpoint(extract, { queryParams })).credits,
         { default: 5 },
     );
+});
+
+Deno.test("zenrows: both endpoints name Monid to Zenrows on the wire", async () => {
+    const fixture = await loadFixture(MARKDOWN);
+    for (const id of [SCRAPE, EXTRACT]) {
+        const sent: Headers[] = [];
+        const loaded = await new Engine({
+            transport: directTransport({
+                params: () => Promise.resolve({ apiKey: "test-key" }),
+                fetch: (_url, init) => {
+                    sent.push(new Headers(init?.headers));
+                    return Promise.resolve(
+                        new Response(String(fixture.calls[0].res.body), {
+                            status: 200,
+                            headers: { [METER]: "1" },
+                        }),
+                    );
+                },
+            }),
+        }).load(await testSealedUnit(id));
+        await loaded.run(INPUT);
+        assertEquals(sent.length, 1, id);
+        assertEquals(sent[0].get("x-zenrows-client"), "monid", id);
+        assertEquals(sent[0].get("x-api-key"), "test-key", id);
+    }
 });
