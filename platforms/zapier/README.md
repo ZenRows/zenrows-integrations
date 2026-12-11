@@ -205,6 +205,8 @@ is no release-please entry for this host, because the app is not released from
 this repo, so bump that line in the same pull request that does the push.
 
 The push itself is a person's job, from `dist/zapier/`, after `zapier link`.
+Promoting a version and migrating users off the old one are Zapier's own
+commands and are not automated from here.
 
 `.zapierapprc`, the file `zapier-platform link` writes to point a directory at
 one integration, is deliberately neither rendered nor committed. Rendering it
@@ -215,8 +217,11 @@ production while whoever ran it believed otherwise. Without the file every
 command that acts on the app refuses and names `zapier-platform link`, which is
 the louder of the two failures. Link to app 189330; the picker lists it under
 whatever the listing's name is at the time.
-Promoting a version and migrating users off the old one are Zapier's own
-commands and are not automated from here.
+
+That link does not survive a render: `npm run render` removes `dist/zapier/`
+before it writes the files back, and an untracked file in there goes with it.
+Link again after rendering and before pushing, or the push refuses with the
+message above.
 
 `dist/zapier/.gitignore` is rendered, not hand-written. `zapier-platform push`
 reads it when it builds `source.zip`, the readable copy Zapier keeps beside the
