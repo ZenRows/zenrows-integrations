@@ -321,11 +321,20 @@ def discover(
         crawl = client.get(crawl_id, cursor=crawl.next_cursor)
 
 
-def collect(client: ZenRowsCrawlClient, crawl_id: str) -> list[Page]:
+def collect(
+    client: ZenRowsCrawlClient, crawl_id: str, progress: Progress
+) -> Generator[Progress, None, list[Page]]:
     """Every kept URL whose page has arrived, with its Markdown.
 
     Starts from the first result with no cursor, so it sees the URLs
     `discover` passed while their content was still pending.
+
+    Yields after every page. The numbers do not move: the crawl has ended,
+    so its counts are final, and `progress` is what discovery last reported.
+    The yield is what matters. `MAX_REQUEST_TIMEOUT` is an idle limit on
+    Dify's serverless runtime, which closes a connection the plugin has left
+    silent, and reading a page at a time makes this the longest phase of the
+    import. Each message resets that clock.
     """
     pages: list[Page] = []
     skipped = 0
@@ -337,6 +346,7 @@ def collect(client: ZenRowsCrawlClient, crawl_id: str) -> list[Page]:
                 pages.append(Page(url=result.url, markdown=client.content(crawl_id, result)))
             else:
                 skipped += 1
+            yield progress
         if not crawl.results or crawl.next_cursor is None:
             if skipped:
                 # Dify shows the shortfall as a smaller completed count and
@@ -381,7 +391,7 @@ def run_crawl(
     discovered = yield from discover(client, crawl_id, sleep=sleep, deadline=deadline)
     if discovered.timed_out:
         stop_quietly(client, crawl_id)
-    pages = collect(client, crawl_id)
+    pages = yield from collect(client, crawl_id, discovered.progress)
     outcome = (
         timed_out_outcome(crawl_id)
         if discovered.timed_out

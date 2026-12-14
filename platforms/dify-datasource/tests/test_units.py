@@ -506,7 +506,11 @@ def test_run_collects_content_that_was_pending_during_discovery() -> None:
         [Page(url=url, markdown=MARKDOWN[url]) for url in URLS],
     )
     check("a complete crawl is delivered", run.outcome.delivery, Delivery.DELIVER)
-    check("progress is reported per poll", progress, [Progress(3, 0), Progress(3, 3)])
+    check(
+        "discovery reports per poll, then collection reports per page",
+        progress,
+        [Progress(3, 0), Progress(3, 3)] + [Progress(3, 3)] * len(URLS),
+    )
 
 
 def test_discovery_deadline_delivers_what_is_there() -> None:
@@ -543,6 +547,22 @@ def test_the_deadline_stops_the_crawl() -> None:
     check("the crawl is stopped, so it bills no further pages", client.stopped, ["c_x"])
     check("the pages reached by then are still delivered", len(run.pages), len(URLS))
     check("the outcome stays partial", run.outcome.delivery, Delivery.DELIVER_PARTIAL)
+
+
+def test_collection_reports_progress_while_it_downloads() -> None:
+    """The host closes a connection the plugin leaves silent.
+
+    `MAX_REQUEST_TIMEOUT` is an idle limit on Dify's serverless runtime.
+    Discovery reports on every poll, but collection reads a page at a time
+    and used to return everything at the end, saying nothing in between. A
+    crawl large enough for that gap to pass the limit was cut off.
+    """
+    client = ContentLagsCursorClient()
+    progress, run = drain(run_crawl(client, "c_x", sleep=lambda _: None))
+
+    check("every page delivered", len(run.pages), len(URLS))
+    # Two reads during discovery, then one report per page collected.
+    check("collection is never silent", len(progress) >= 2 + len(URLS), True)
 
 
 def test_a_refused_stop_still_finishes_the_import() -> None:
