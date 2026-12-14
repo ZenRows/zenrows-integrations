@@ -55,7 +55,9 @@ Zenrows Crawl is built for public web data, and every crawl stays inside clear b
 
 - **Public pages only.** The start URL must be a public `http` or `https` address. Crawl does not start
   from IP addresses or private network addresses, and it does not follow links to hosts that are not public.
-- **One website per crawl.** A crawl stays on the start URL's domain and its subdomains.
+- **One domain per crawl.** A crawl stays on the start URL's registrable domain, subdomains
+  included. A crawl that starts at `docs.example.com` can return pages from `app.example.com`,
+  and never leaves `example.com`.
 - **Read-only.** Crawl never opens a link that would change something on the site, such as add-to-cart
   or checkout. The plugin sends no login credentials to the sites it crawls.
 - **You set the scope.** You choose the include and exclude patterns, the depth and the maximum number of
