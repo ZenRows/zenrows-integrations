@@ -191,12 +191,17 @@ from datasources.crawl import (  # noqa: E402
     outcome_for,
     redact,
     run_crawl,
+    MAX_DELIVERY_BYTES,
+    delivery_cost,
+    over_budget_outcome,
     split_patterns,
     stop_quietly,
     summarize,
     timed_out_outcome,
 )
 import datasources.crawl as crawl_module  # noqa: E402
+
+PAGE_FIELD_OVERHEAD_FOR_TEST = 512
 
 FAILURES: list[str] = []
 
@@ -563,6 +568,58 @@ def test_collection_reports_progress_while_it_downloads() -> None:
     check("every page delivered", len(run.pages), len(URLS))
     # Two reads during discovery, then one report per page collected.
     check("collection is never silent", len(progress) >= 2 + len(URLS), True)
+
+
+@dataclass
+class HeavyPageClient(ContentLagsCursorClient):
+    """Pages large enough that the delivery budget stops the collection."""
+
+    page_bytes: int = MAX_DELIVERY_BYTES // 3
+
+    def content(self, crawl_id: str, result: _Result) -> str:
+        return "x" * self.page_bytes
+
+
+def test_delivery_cost_counts_the_escaped_form() -> None:
+    """Markdown is mostly newlines and quotes, and each costs two bytes
+    once escaped. Counting characters would miss that, and the budget is
+    there to keep one line under what the host will read."""
+    plain = delivery_cost("https://example.com/", "abcdefghij")
+    escaped = delivery_cost("https://example.com/", '"\n"\n"\n"\n"')
+    # '"https://example.com/"' is 22 bytes, '"abcdefghij"' is 12.
+    check("a page costs its JSON, plus the fixed fields", plain, 22 + 12 + PAGE_FIELD_OVERHEAD_FOR_TEST)
+    check("ten escaped ones cost more", escaped > plain, True)
+
+
+def test_a_crawl_too_large_to_deliver_is_refused() -> None:
+    """Everything kept goes out in one message, and the host caps the line.
+
+    Delivering a prefix would import cleanly and read as the whole site, so
+    the knowledge base would answer for pages it never saw. The refusal
+    carries the count that makes the next run work.
+    """
+    client = HeavyPageClient()
+    _, run = drain(run_crawl(client, "c_x", sleep=lambda _: None))
+
+    check("nothing is delivered", run.outcome.delivery, Delivery.FAIL)
+    check("the message names how many fit", "about 2 of this site's pages" in run.outcome.message, True)
+    action, message = disposition_for(run.outcome, len(run.pages))
+    check("the host is told, not handed a short import", action, Disposition.RAISE)
+    check("the reason travels with it", "Set the maximum number of pages" in message, True)
+
+
+def test_a_crawl_within_the_budget_is_untouched() -> None:
+    client = ContentLagsCursorClient()
+    _, run = drain(run_crawl(client, "c_x", sleep=lambda _: None))
+
+    check("every page is delivered", len(run.pages), len(URLS))
+    check("the budget does not interfere", run.outcome.delivery, Delivery.DELIVER)
+
+
+def test_a_single_page_over_the_budget_says_so() -> None:
+    outcome = over_budget_outcome(0)
+    check("the first page alone is named", "first page alone" in outcome.message, True)
+    check("and it is still a refusal", outcome.delivery, Delivery.FAIL)
 
 
 def test_a_refused_stop_still_finishes_the_import() -> None:

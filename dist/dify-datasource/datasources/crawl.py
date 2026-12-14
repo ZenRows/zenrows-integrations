@@ -15,6 +15,7 @@ returned nothing and a null cursor; the cursorless re-read returned the same
 four, all `fetched`. A single loop imports zero pages.
 """
 
+import json
 import logging
 import re
 import time
@@ -184,6 +185,30 @@ def outcome_for(status: CrawlStatus, error: RunError | None) -> Outcome:
     return Outcome(Delivery.FAIL, f"The crawl ended {status.value} with nothing to import.")
 
 
+def over_budget_outcome(kept: int) -> Outcome:
+    """Why an import that the host cannot carry is refused rather than cut.
+
+    Everything a crawl keeps is delivered in one message, and the host reads
+    it as one line it has a maximum size for. A short import would import
+    cleanly and read as the whole site, so the knowledge base would answer
+    for pages it never saw. The count is measured on this site's own pages,
+    so running again with it imports everything that will fit.
+    """
+    if kept == 0:
+        return Outcome(
+            Delivery.FAIL,
+            "The first page alone is larger than Dify accepts in one import. "
+            "Exclude it, or start the crawl somewhere else.",
+        )
+    return Outcome(
+        Delivery.FAIL,
+        f"This crawl returned more content than Dify accepts in one import. "
+        f"It fits about {kept} of this site's pages. Set the maximum number "
+        f"of pages to {kept} or fewer, or narrow the include patterns, and "
+        f"run it again.",
+    )
+
+
 def timed_out_outcome(crawl_id: str) -> Outcome:
     minutes = int(DISCOVERY_DEADLINE_SECONDS // 60)
     return Outcome(
@@ -234,10 +259,47 @@ class Progress:
     completed: int
 
 
+# The host reads each message a plugin writes as one line, with a scanner
+# whose buffer defaults to 5 MiB (`PLUGIN_RUNTIME_MAX_BUFFER_SIZE`). A longer
+# line kills the plugin mid-import, and the plugin cannot read that setting:
+# a plugin subprocess inherits an explicit allowlist of environment variables
+# and this is not one of them. So the import stops under the default instead.
+#
+# Measured against this host: 4.56 MiB of pages was delivered, and a larger
+# payload killed the plugin. The margin covers the difference between the
+# line measured there and the one the host's own scanner reads, which wraps
+# the same pages differently.
+MAX_DELIVERY_BYTES = 4_718_592
+
+# What a page costs beyond its URL and its Markdown: the field names, the
+# separators, and `title` and `description`, which are derived from the
+# Markdown and bounded by `summarize`.
+PAGE_FIELD_OVERHEAD = 512
+
+
+def delivery_cost(url: str, markdown: str) -> int:
+    """Bytes a page adds to the one line the host has to read.
+
+    Measured as the JSON it becomes, not as its length: Markdown is full of
+    newlines and quotes, and each one costs two bytes once escaped. Against
+    three crawls between 0.44 and 4.56 MiB this ran 0.5% over the real line,
+    which is the side a budget should err on.
+    """
+    return len(json.dumps(url)) + len(json.dumps(markdown)) + PAGE_FIELD_OVERHEAD
+
+
 @dataclass(frozen=True)
 class Page:
     url: str
     markdown: str
+
+
+@dataclass(frozen=True)
+class Collected:
+    pages: list[Page]
+    # True when the delivery budget stopped the collection early. The pages
+    # gathered so far are kept, so the message can say how many fit.
+    over_budget: bool
 
 
 @dataclass(frozen=True)
@@ -323,7 +385,7 @@ def discover(
 
 def collect(
     client: ZenRowsCrawlClient, crawl_id: str, progress: Progress
-) -> Generator[Progress, None, list[Page]]:
+) -> Generator[Progress, None, Collected]:
     """Every kept URL whose page has arrived, with its Markdown.
 
     Starts from the first result with no cursor, so it sees the URLs
@@ -337,13 +399,22 @@ def collect(
     import. Each message resets that clock.
     """
     pages: list[Page] = []
+    spent = 0
     skipped = 0
     cursor: str | None = None
     while True:
         crawl = client.get(crawl_id, cursor=cursor)
         for result in crawl.results:
             if result.content_status is ContentStatus.FETCHED:
-                pages.append(Page(url=result.url, markdown=client.content(crawl_id, result)))
+                markdown = client.content(crawl_id, result)
+                spent += delivery_cost(result.url, markdown)
+                if spent > MAX_DELIVERY_BYTES:
+                    # Everything gathered goes out in one message, so the page
+                    # that crosses the budget cannot be delivered and neither
+                    # can any after it. Stop here and let the outcome say how
+                    # many fit, which is the number the user needs.
+                    return Collected(pages=pages, over_budget=True)
+                pages.append(Page(url=result.url, markdown=markdown))
             else:
                 skipped += 1
             yield progress
@@ -357,7 +428,7 @@ def collect(
                     skipped,
                     skipped + len(pages),
                 )
-            return pages
+            return Collected(pages=pages, over_budget=False)
         cursor = crawl.next_cursor
 
 
@@ -391,13 +462,18 @@ def run_crawl(
     discovered = yield from discover(client, crawl_id, sleep=sleep, deadline=deadline)
     if discovered.timed_out:
         stop_quietly(client, crawl_id)
-    pages = yield from collect(client, crawl_id, discovered.progress)
-    outcome = (
-        timed_out_outcome(crawl_id)
-        if discovered.timed_out
-        else outcome_for(discovered.crawl.status, discovered.crawl.error)
+    collected = yield from collect(client, crawl_id, discovered.progress)
+    if collected.over_budget:
+        # Refusing beats delivering a prefix: the budget says nothing about
+        # what the user wanted, only about what fits in one message.
+        outcome = over_budget_outcome(len(collected.pages))
+    elif discovered.timed_out:
+        outcome = timed_out_outcome(crawl_id)
+    else:
+        outcome = outcome_for(discovered.crawl.status, discovered.crawl.error)
+    return CrawlRun(
+        pages=collected.pages, outcome=outcome, progress=discovered.progress
     )
-    return CrawlRun(pages=pages, outcome=outcome, progress=discovered.progress)
 
 
 # ----- titles and descriptions -----

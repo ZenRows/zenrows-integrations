@@ -83,6 +83,16 @@ whose text is written by JavaScript arrives as whatever its HTML holds without
 it, which on some sites is a line asking you to enable JavaScript. Open one
 imported document before trusting the rest.
 
+One import carries a bounded amount of content, because Dify reads everything
+an import delivers as a single message and caps how large that message can be.
+How many pages fit depends on how heavy they are: a documentation site with
+long pages reaches the cap around fifty, a site of short pages goes into the
+hundreds. A crawl that goes over is refused rather than shortened, and the
+message tells you how many of that site's pages fit, so running it again with
+that number imports everything it can. A self-hosted Dify whose operator has
+raised its plugin buffer still stops at the default, which is the only value
+a plugin can count on.
+
 ## Cost
 
 {{cost:after_run}}
