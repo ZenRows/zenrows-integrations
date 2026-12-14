@@ -15,7 +15,7 @@ two things when a crawl runs:
   maximum number of pages are sent to Zenrows to run the crawl you asked for.
 
 Zenrows runs the crawl on its own infrastructure. It records your use of the service, including the URLs
-you submit, as described in the Zenrows Privacy Policy (https://www.zenrows.com/legal/privacy), and it
+you submit, as described in the [Zenrows Privacy Policy](https://www.zenrows.com/legal/privacy), and it
 stores the crawl and its pages so they can be read back.
 
 The plugin collects no personal data about you and does not profile users. The pages it imports are
@@ -30,9 +30,8 @@ in its manifest.
 
 Zenrows fetches the pages and returns their content to your Dify workspace, where Dify stores it in the
 knowledge base you chose. The plugin shares nothing with any other third party. Zenrows' handling of the
-content it fetches for you is covered by the Zenrows Terms and Conditions
-(https://www.zenrows.com/legal/terms) and the Data Processing Agreement
-(https://www.zenrows.com/legal/data-processing-agreement).
+content it fetches for you is covered by the [Zenrows Terms and Conditions](https://www.zenrows.com/legal/terms)
+and the [Data Processing Agreement](https://www.zenrows.com/legal/data-processing-agreement).
 
 ## Data Retention
 
@@ -43,7 +42,7 @@ to the data a crawl produces depends on where it sits:
   removes them from the knowledge base.
 - **On your Zenrows account.** The crawl and the pages Zenrows fetched for it stay there. The plugin
   neither deletes them nor offers a way to. For questions about this data, including its removal,
-  contact success@zenrows.com.
+  contact [success@zenrows.com](mailto:success@zenrows.com).
 - **Your Zenrows API key.** It belongs to your Zenrows account, not to Dify. Removing the credential in
   Dify stops the plugin using it, and you can rotate, disable or delete the key itself in your Zenrows
   account.
@@ -62,9 +61,8 @@ Zenrows Crawl is built for public web data, and every crawl stays inside clear b
 - **You set the scope.** You choose the include and exclude patterns, the depth and the maximum number of
   pages, and the crawl stops there.
 
-Use of Zenrows is governed by the Zenrows Terms and Conditions
-(https://www.zenrows.com/legal/terms) and the Zenrows acceptable use guidelines
-(https://docs.zenrows.com/forbidden-sites). Under them:
+Use of Zenrows is governed by the [Zenrows Terms and Conditions](https://www.zenrows.com/legal/terms)
+and the [Zenrows acceptable use guidelines](https://docs.zenrows.com/forbidden-sites). Under them:
 
 - Zenrows' acceptable use policy does not permit crawling the websites of banks, payment processors,
   visa and permit services, or government agencies.
@@ -74,8 +72,8 @@ Use of Zenrows is governed by the Zenrows Terms and Conditions
 - You are responsible for having the right to crawl, store and use the content you import, under the
   laws that apply to you and the terms of the websites you crawl.
 
-Zenrows is ISO 27001 certified and SOC 2 Type II audited; details at https://trust.zenrows.com.
+Zenrows is ISO 27001 certified and SOC 2 Type II audited; details at the [Zenrows Trust Center](https://trust.zenrows.com).
 
 ## Contact
 
-Privacy and compliance questions: success@zenrows.com
+Privacy and compliance questions: [success@zenrows.com](mailto:success@zenrows.com)

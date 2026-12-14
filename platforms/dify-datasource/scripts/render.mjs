@@ -77,6 +77,12 @@ In each case the import succeeds with fewer documents, so check the page count
 against what you expected, and read the crawl in your Zenrows account to see why
 it ended.
 
+A site that builds its pages in the browser may import almost nothing. Crawl
+fetches each page without running JavaScript unless that fetch fails, so a page
+whose text is written by JavaScript arrives as whatever its HTML holds without
+it, which on some sites is a line asking you to enable JavaScript. Open one
+imported document before trusting the rest.
+
 ## Cost
 
 {{cost:after_run}}
