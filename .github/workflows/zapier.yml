@@ -1,0 +1,45 @@
+name: Zapier app
+# The app is pushed to Zapier and promoted there, so the gate that decides
+# whether it may ship is theirs: check.sh runs their own integration checks over
+# the rendered app and fails on the two categories they block on, Errors and
+# Publishing Tasks. Their checks ping Zapier, so this job needs network but no
+# login. Running them without that call would leave out Publishing Tasks, which
+# are the ones that stop a promotion, so the reach is the point rather than a cost.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - platforms/zapier/**
+      - dist/zapier/**
+      - shared/**
+      - scripts/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/zapier.yml
+  pull_request:
+    paths:
+      - platforms/zapier/**
+      - dist/zapier/**
+      - shared/**
+      - scripts/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/zapier.yml
+permissions:
+  contents: read
+jobs:
+  check:
+    name: Zapier's integration checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      # Invoked through bash: the script is committed without the exec bit, the
+      # way platforms/mastra/scripts/check.sh is.
+      - run: bash platforms/zapier/scripts/check.sh

@@ -61,12 +61,12 @@ actions:
       status: "Closed (the default) means {{field:tasks}} is the full list of URLs. Open is only for regular jobs."
       zenrows_params: 'Fetch options for every task, as JSON, for example {"mode": "auto"} or {"js_render": "true", "response_type": "markdown"}. Supported keys: mode, js_render, js_instructions, custom_headers, premium_proxy, proxy_country, session_id, original_status, allowed_status_codes, wait_for, wait, block_resources, json_response, css_extractor, autoparse, extract, extract_fields, response_type, outputs. Screenshots are not supported. A task''s own zenrows_params win over these.'
       schedule: 'For a scheduled job only, as JSON with exactly one of at, rate or calendar, for example {"rate": "1 day"}.'
-      tasks: 'The URLs to fetch, as a JSON list, for example [{"url": "https://example.com/"}]. Each task can also have external_id, metadata and its own zenrows_params.'
+      tasks: 'The URLs to fetch, as a JSON list of objects each carrying a url, for example [{"url": "..."}]. Each task can also have external_id, metadata and its own zenrows_params.'
       file_input_id: "The ID of a CSV of URLs uploaded through the Zenrows API, instead of {{field:tasks}}."
       external_id: "Your own ID for the job, returned with it. It doesn't need to be unique."
       name: "A label for the job, up to 100 characters."
       metadata: "Your own key/value pairs, as JSON, kept with the job."
-      webhook: 'Where to send a notification when the run ends, as JSON, for example {"url": "https://example.com/hook"}.'
+      webhook: 'Where to send a notification when the run ends, as a JSON object carrying a url, for example {"url": "..."}.'
   get_batch_job:
     name: "Get Batch Job"
     description: "Read a batch job and the progress of its latest run."

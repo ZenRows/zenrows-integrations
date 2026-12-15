@@ -1,0 +1,26 @@
+identity:
+  author: zenrows
+  name: zenrows_datasource
+  label:
+    en_US: Zenrows Crawl
+  description:
+    en_US: Import a website into a Dify knowledge base with Zenrows Crawl.
+  icon: icon.svg
+credentials_schema:
+  - name: api_key
+    type: secret-input
+    required: true
+    label:
+      en_US: Zenrows API Key
+    placeholder:
+      en_US: Your Zenrows API key
+    help:
+      en_US: Find your API key in the Zenrows dashboard. Saving it reads your subscription
+        details and uses no credits.
+    url: https://app.zenrows.com/
+provider_type: website_crawl
+datasources:
+  - datasources/crawl.yaml
+extra:
+  python:
+    source: provider/zenrows_datasource.py

@@ -18,17 +18,23 @@ that already uses it running. And the content type is read with
 undefined on zapier-platform-core 18.6.0, which made `data` the raw body text
 instead of the parsed object.
 
-That second line is the one deliberate exception to the rule below, and it cuts
-both ways. If the app on Zapier today still runs a core where indexing worked,
-production returns an object and this line restores it. If Zapier has already
-moved 1.2.1 onto core 18, production returns a string today and this line is
-what changes behaviour. Nobody has checked which.
+That second line is the one deliberate exception to the rule below, and it was
+checked against production before 1.3.0 went anywhere, because reading the
+header correctly would have been a change in behaviour rather than a repair if
+customers had been given the parsed object all along.
 
-**Before 1.3.0 is promoted**, open the task history of a live Zap on 1.2.1 that
-uses Autoparse or CSS Selectors and read the type of `data` in its output, then
-compare it with the same action on the test app. The question is the type, not
-whether the Zap ran. A string in production means this line needs a migration
-plan rather than a push.
+They were not, and they will not be. The API answers these three actions with
+`Content-Type: text/plain; charset=utf-8`, whatever the page itself is. That
+was read back from production on a plain fetch, on `autoparse=true`, on
+`css_extractor`, and on a domain Extract has prepared, where a parsed answer
+would be likeliest. The branch that hands over the parsed object is reached
+only on `application/json`, so it is not reached here.
+
+The old line read the header as undefined and answered no. The new one reads
+`text/plain` and answers no. `data` is the body text either way, which is what
+a live 1.2.1 Zap shows today and what it will show after the promotion. The
+line makes the code correct rather than accidentally right, and changes nothing
+anybody can see.
 
 Nothing else in those three files may change. Not the rest of the perform
 logic, not a field key, not a label, not a sample, not the whitespace. Each of
@@ -201,3 +207,28 @@ this repo, so bump that line in the same pull request that does the push.
 The push itself is a person's job, from `dist/zapier/`, after `zapier link`.
 Promoting a version and migrating users off the old one are Zapier's own
 commands and are not automated from here.
+
+`.zapierapprc`, the file `zapier-platform link` writes to point a directory at
+one integration, is deliberately neither rendered nor committed. Rendering it
+would rewrite it on every `npm run render`: linking to a throwaway app to test a
+version, then rendering for any reason, would point the directory back at the
+live integration with no output saying so, and the next push would reach
+production while whoever ran it believed otherwise. Without the file every
+command that acts on the app refuses and names `zapier-platform link`, which is
+the louder of the two failures. Link to app 189330; the picker lists it under
+whatever the listing's name is at the time.
+
+That link does not survive a render: `npm run render` removes `dist/zapier/`
+before it writes the files back, and an untracked file in there goes with it.
+Link again after rendering and before pushing, or the push refuses with the
+message above.
+
+`dist/zapier/.gitignore` is rendered, not hand-written. `zapier-platform push`
+reads it when it builds `source.zip`, the readable copy Zapier keeps beside the
+bundle that runs; without it the upload carries `node_modules`, and the only
+sign is a warning on the terminal of whoever pushed. `build.zip`, the bundle
+that actually runs, is built separately and is not filtered by that file, so
+leaving dependencies out of `source.zip` costs nothing. The CLI drops an exact
+`.env` and every `.zip` whatever the file says, but it matches by suffix, so
+`.env.local` and `.env.production` would reach `source.zip` if this file did
+not name them, and `zapier-platform invoke` writes a `.env` in this directory.

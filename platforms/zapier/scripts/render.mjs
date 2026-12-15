@@ -211,5 +211,22 @@ ${entries(all, "Create")}  },
     2,
   )}\n`;
 
+  // zapier-platform push reads this when it builds source.zip, the copy of the
+  // app a human can read back from Zapier. Without it the upload carries
+  // node_modules. build.zip, the bundle that actually runs, is built separately
+  // and is not filtered by this file, so excluding dependencies here is safe.
+  // The CLI drops an exact .env and every .zip itself, but it matches by
+  // suffix, so .env.local and .env.production reach source.zip unless this file
+  // names them. zapier-platform invoke writes a .env here.
+  //
+  // build/ and the lockfile are here for git rather than for Zapier, which
+  // already skips anything under build/ and every .zip: a push writes
+  // build/build.zip and build/source.zip into this generated directory, and
+  // npm install writes package-lock.json, so without these lines whoever pushes
+  // is left with a dirty tree in a directory nobody edits by hand. Losing the
+  // lockfile from source.zip costs nothing, since node_modules is gone from it
+  // anyway and package.json pins the one dependency.
+  files[".gitignore"] = "node_modules/\n.env*\nbuild/\npackage-lock.json\n";
+
   return files;
 }

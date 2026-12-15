@@ -520,6 +520,49 @@ test("Zapier gets a create per offered endpoint, and index.js lists the hidden l
   }
   assert.ok(r.dist(create("fetch")).includes('label: "Fetch Page"'), r.dist(create("fetch")));
 });
+// zapier-platform push reads dist/zapier/.gitignore when it builds source.zip,
+// the readable copy of the app Zapier keeps alongside the running bundle.
+// Without the file the upload carries node_modules, and the only sign is a
+// warning printed at push time, which nobody is watching. build.zip, the bundle
+// that actually runs, is built separately and is not filtered by it.
+test("the Zapier app ships a .gitignore keeping node_modules and env files out of source.zip", () => {
+  const r = run({}, {}, ["dist/zapier/.gitignore"]);
+  assert.ok(r.ok, r.out);
+  const gitignore = r.dist("dist/zapier/.gitignore");
+  assert.match(gitignore, /^node_modules\/$/m);
+  assert.match(gitignore, /^\.env\*$/m);
+  // These two are for git, not for Zapier: a push and an npm install both write
+  // into this generated directory, and the tree should stay clean.
+  assert.match(gitignore, /^build\/$/m);
+  assert.match(gitignore, /^package-lock\.json$/m);
+});
+// zapier-platform promote reads CHANGELOG.md out of the directory it runs in
+// and refuses a version that has no section of its own, so a version bumped
+// without user-facing notes is a promotion that stops after the push has
+// already happened. The pattern is the CLI's own
+// (src/utils/changelog.js), so this fails here rather than there.
+// dist/<host>/CHANGELOG.md is release-please's on the hosts this repo releases,
+// so the render keeps the committed copy rather than dropping it. A host that
+// writes its own changelog has to win that, or its source file is inert: the
+// first copy to land in dist/ is frozen and every later edit is dropped with no
+// error anywhere. Zapier is such a host, and this repo does not release it.
+test("a host's own CHANGELOG.md beats the committed copy, and a host without one keeps it", () => {
+  const own = "# Piece\n\n## 9.9.9\n\nWritten in platforms/.\n";
+  const stale = "# Piece\n\n## 0.0.1\n\nFrozen in dist/.\n";
+  const wins = run({ ...piece, "platforms/piece/CHANGELOG.md": own, "dist/piece/CHANGELOG.md": stale }, {}, ["dist/piece/CHANGELOG.md"]);
+  assert.ok(wins.ok, wins.out);
+  assert.equal(wins.dist("dist/piece/CHANGELOG.md"), own);
+  const kept = run({ ...piece, "dist/piece/CHANGELOG.md": stale }, {}, ["dist/piece/CHANGELOG.md"]);
+  assert.ok(kept.ok, kept.out);
+  assert.equal(kept.dist("dist/piece/CHANGELOG.md"), stale);
+});
+test("the Zapier changelog has a section for the version the app ships", () => {
+  const r = run({}, {}, ["dist/zapier/CHANGELOG.md", "dist/zapier/package.json"]);
+  assert.ok(r.ok, r.out);
+  const { version } = JSON.parse(r.dist("dist/zapier/package.json"));
+  const heading = new RegExp(`^#{1,4} .*${version.split(".").join("\\.")}`, "m");
+  assert.match(r.dist("dist/zapier/CHANGELOG.md"), heading, `no heading for ${version}`);
+});
 // Each generated create ships a sample, so the Zap editor offers field names
 // before the action has ever run. The sample is a real production response,
 // trimmed, in platforms/zapier/scripts/samples/<id>.json. An endpoint we have no
