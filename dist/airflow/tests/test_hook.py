@@ -193,3 +193,19 @@ def test_a_body_that_is_not_text_still_reaches_xcom():
     assert pushed["content_encoding"] == "base64"
     assert pushed["content"] == "JVBERi0xLjc="
     assert PageResponse(b"hi", "text/html", 200, None, None).to_xcom()["content"] == "hi"
+
+def test_crawl_content_takes_the_row_url_or_a_bare_id(zenrows_conn):
+    """A crawl result row carries `content_url` as a path. Both forms must reach
+    the same endpoint, or every DAG starts by splitting a URL by hand."""
+    hook = ZenrowsHook(zenrows_conn)
+    seen = []
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get(url__regex=r".*/crawls/.*/contents/.*").mock(
+            return_value=httpx.Response(200, text="<html></html>", headers={"Content-Type": "text/html"})
+        )
+        hook.get_crawl_content("c_1", "/v1/crawls/c_1/contents/ct_abc")
+        hook.get_crawl_content("c_1", "ct_abc")
+        seen = [str(call.request.url) for call in route.calls]
+    assert len(seen) == 2
+    assert seen[0] == seen[1], seen
+    assert seen[0].endswith("/crawls/c_1/contents/ct_abc")

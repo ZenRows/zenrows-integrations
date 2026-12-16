@@ -20,6 +20,7 @@ import json
 import random
 import time
 from collections.abc import Iterator, Mapping
+from urllib.parse import quote
 from dataclasses import dataclass
 from typing import Any
 
@@ -243,8 +244,17 @@ class ZenrowsHook(BaseHook):
         return self._content(JobRequest("GET", BATCH, f"/jobs/{job_id}/tasks/{task_id}/content"))
 
     def get_crawl_content(self, crawl_id: str, content_id: str) -> PageResponse:
-        """One kept page of a crawl started with ``output_format``."""
-        return self._content(JobRequest("GET", "api", f"/crawls/{crawl_id}/contents/{content_id}"))
+        """One kept page of a crawl started with ``output_format``.
+
+        A result row carries ``content_url`` as a path, not a bare id, so this
+        takes either. Without that, every DAG that reads a crawled page would
+        start by splitting a URL the operator just handed it.
+        """
+        return self._content(
+            JobRequest(
+                "GET", "api", f"/crawls/{quote(crawl_id, safe='')}/contents/{quote(_content_id(content_id), safe='')}"
+            )
+        )
 
     def _content(self, request: JobRequest) -> PageResponse:
         settings = self.get_conn()
@@ -504,3 +514,9 @@ def _parse_settings(conn: Any) -> _Settings:
         # created, so {"timeout": 180} reads back as "180".
         timeout=float(extra.get("timeout") or DEFAULT_TIMEOUT),
     )
+
+
+def _content_id(value: str) -> str:
+    """The id out of a crawl result's ``content_url``, or the id if that is what
+    was passed. The row gives ``/v1/crawls/<crawl id>/contents/<content id>``."""
+    return value.rstrip("/").rsplit("/", 1)[-1]
