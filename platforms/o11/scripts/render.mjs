@@ -10,7 +10,7 @@ const inputKeys = { query: "queryParams", path: "pathParams", body: "body" };
 
 export default function render({ values, fill, apiEndpoints, apiNotOffered }) {
   const text = fill(readFileSync(join(import.meta.dirname, "o11.yaml"), "utf8"));
-  const { prices, excludedReason, creditsParam, ...listing } = parse(text);
+  const { prices, excludedReason, creditsParam, descriptionNotes, ...listing } = parse(text);
   // The most one request can cost.
   prices.per_credit.price.maximumMicros = Number(values.credit_price_micros) * Number(values.request_max_credits);
   const api = listing.listings[0];
@@ -47,6 +47,11 @@ export default function render({ values, fill, apiEndpoints, apiNotOffered }) {
     query.properties = { ...query.properties, [creditsParam.name]: { type: "string", enum: [creditsParam.value], default: creditsParam.value, description: creditsParam.description } };
     query.required = [...new Set([...(query.required ?? []), creditsParam.name])];
     endpoint.example = { ...endpoint.example, queryParams: { ...endpoint.example?.queryParams, [creditsParam.name]: creditsParam.value } };
+  }
+  for (const [id, note] of Object.entries(descriptionNotes ?? {})) {
+    const endpoint = api.endpoints.find((e) => e.id === id);
+    if (!endpoint) throw new Error(`platforms/o11/scripts/o11.yaml: descriptionNotes names "${id}", which is not an endpoint the listing offers`);
+    endpoint.description = `${endpoint.description} ${note}`;
   }
   const fixtures = parse(readFileSync(join(import.meta.dirname, "fixtures.yaml"), "utf8")) ?? {};
   for (const id of Object.keys(fixtures)) {

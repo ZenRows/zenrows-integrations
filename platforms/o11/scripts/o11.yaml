@@ -39,6 +39,11 @@ creditsParam:
   description: >-
     Always credits on o11: the response is JSON with the usual body in content, its
     encoding, and the credits the call used in credits.
+# Sentences render.mjs adds to an endpoint's description on o11, by endpoint id.
+descriptionNotes:
+  extract: >-
+    On o11 every call sends include=credits, so Extract's JSON (html and parsed) arrives
+    as a string in content: parse content to read it.
 # What render.mjs gives each endpoint, by its billing kind in shared/billing.yaml:
 prices:
   per_credit:

@@ -138,7 +138,7 @@ listings:
             expectedChargeMicros: 500
       - id: extract
         name: Extract structured data from a page
-        description: "Return structured JSON from a page with no selectors to write: extract=auto (or native) returns the site's own field names, standard returns a canonical schema (real estate only for now). Or pass css_extractor to map your own keys to CSS selectors. Billed as the Fetch request it runs: Extract adds no credits on top of the request it runs. A domain that is not prepared yet answers 403 REQS007: prepare it with POST /v1/extract/prepared-domains, then retry."
+        description: "Return structured JSON from a page with no selectors to write: extract=auto (or native) returns the site's own field names, standard returns a canonical schema (real estate only for now). Or pass css_extractor to map your own keys to CSS selectors. Billed as the Fetch request it runs: Extract adds no credits on top of the request it runs. A domain that is not prepared yet answers 403 REQS007: prepare it with POST /v1/extract/prepared-domains, then retry. On o11 every call sends include=credits, so Extract's JSON (html and parsed) arrives as a string in content: parse content to read it."
         method: GET
         path: /
         input:

@@ -838,6 +838,10 @@ test("o11's per-credit endpoints always send include=credits, and their meter re
   }
   assert.deepEqual(api.endpoints.filter((e) => e.price.kind !== "per_unit" && e.input.queryParams?.properties?.include).map((e) => e.id), []);
 });
+test("o11's Extract description says its JSON arrives as a string in content", () => {
+  const api = parseYaml(readFileSync(join(root, "dist/o11/o11.yaml"), "utf8")).listings[0];
+  assert.match(api.endpoints.find((e) => e.id === "extract").description, /arrives as a string in content: parse content to read it\.$/);
+});
 test("an o11 fixture for an endpoint the listing doesn't offer fails the render", fails({ "platforms/o11/scripts/fixtures.yaml": "made_up_endpoint: []\n" }, 'platforms/o11/scripts/fixtures.yaml: "made_up_endpoint" is not an endpoint the listing offers'));
 test("a listing with a duplicate key fails", fails(listing("spec: 2026-11-01\n"), "piece: listing.yaml: Map keys must be unique"));
 test("a listing with a YAML alias fails", fails(listing("review: &r x\nnotes: *r\n"), "uses a YAML alias"));
