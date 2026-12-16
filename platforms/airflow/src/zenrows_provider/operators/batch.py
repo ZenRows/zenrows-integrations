@@ -211,7 +211,10 @@ class ZenrowsBatchOperator(BaseOperator):
                 f"{run.failure_reasons or 'no reason reported'}."
             )
         if run.failed:
-            message = f"Batch job {run.job_id}: {run.failed} of {run.total} tasks failed ({run.failure_reasons})."
+            message = (
+                f"Batch job {run.job_id}: {run.failed} of {run.total} tasks failed "
+                f"({run.failure_reasons})."
+            )
             if self.fail_on_task_failures:
                 raise ZenrowsJobError(message)
             self.log.warning("%s Set fail_on_task_failures=True to make this fail the task.", message)
