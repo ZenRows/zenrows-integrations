@@ -1,0 +1,409 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release-pr:
+    name: Open or update the release PR
+    # After the tag job: on the push that merges a release PR, release-please
+    # must see the new release, or it reads the whole history as unreleased.
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-release-pr
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
+
+      # release-please starts every entry with its scope in bold. In a host's own
+      # changelog the host's scope only repeats the host (**cursor:** in Cursor's), so
+      # drop it from the newest section of the changelog and from the PR description;
+      # shared scopes such as **skills:** stay. This runs after every rebuild of the
+      # release PRs, so a rebuild can't bring the prefix back.
+      - name: Drop each host's own scope from its release PR's notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # $1: component; the text is on stdin. Only the first "## " section changes.
+          strip() { C="$1" perl -0777 -pe 's/(^## .*?)(?=^## |\z)/my $x = $1; $x =~ s{^\* \*\*\Q$ENV{C}\E:\*\* }{* }gm; $x/mse'; }
+
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[]
+            | select(.user.login == "github-actions[bot]" and (.head.ref | startswith("release-please--branches--main--components--")))
+            | "\(.number) \(.head.ref)"')
+          [ -n "$prs" ] || { echo "No open release PR."; exit 0; }
+          config=$(gh api "repos/$GITHUB_REPOSITORY/contents/release-please-config.json?ref=$GITHUB_SHA" --jq .content | base64 -d)
+
+          while read -r number branch; do
+            component=${branch#release-please--branches--main--components--}
+            dir=$(jq -r --arg c "$component" '.packages | to_entries[]
+              | select((.value.component // (.key | split("/") | last)) == $c) | .key' <<<"$config")
+            [ -n "$dir" ] || { echo "::warning::No release-please package for $component (PR #$number)."; continue; }
+
+            path="$dir/CHANGELOG.md"
+            if file=$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$branch"); then
+              jq -r .content <<<"$file" | base64 -d >"$RUNNER_TEMP/old.md"
+              strip "$component" <"$RUNNER_TEMP/old.md" >"$RUNNER_TEMP/new.md"
+              if ! cmp -s "$RUNNER_TEMP/old.md" "$RUNNER_TEMP/new.md"; then
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$path" \
+                  -f message="chore: drop the $component scope from its own changelog" \
+                  -f content="$(base64 -w0 <"$RUNNER_TEMP/new.md")" \
+                  -f sha="$(jq -r .sha <<<"$file")" -f branch="$branch" >/dev/null
+                echo "PR #$number: dropped the $component scope from $path."
+              fi
+            fi
+
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .body >"$RUNNER_TEMP/body.md"
+            strip "$component" <"$RUNNER_TEMP/body.md" >"$RUNNER_TEMP/newbody.md"
+            if ! cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/newbody.md"; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -F body=@"$RUNNER_TEMP/newbody.md" >/dev/null
+              echo "PR #$number: dropped the $component scope from the description."
+            fi
+          done <<<"$prs"
+
+  detect:
+    name: Detect a release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release: ${{ steps.detect.outputs.release }}
+      packages: ${{ steps.detect.outputs.packages }}
+      sha: ${{ steps.detect.outputs.sha }}
+      approval: ${{ steps.approval.outputs.approval }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          manifest=.release-please-manifest.json
+          no_release() { echo "release=false" >>"$GITHUB_OUTPUT"; echo "No release: $1"; exit 0; }
+
+          # This push must merge a release PR that release-please opened and
+          # change the manifest. Branch name alone is not enough: anyone with
+          # write access can name a branch. "tagged" keeps a full re-run working.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '
+            [.[] | select(.merged_at != null
+                          and (.head.ref | startswith("release-please--branches--main"))
+                          and .user.login == "github-actions[bot]"
+                          and ([.labels[].name] | any(. == "autorelease: pending" or . == "autorelease: tagged")))][0].number // empty')
+          [ -n "$pr" ] || no_release "this push does not merge a release PR"
+          if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$manifest"; then no_release "the manifest did not change"; fi
+
+          # Every package (host) whose version changed in this release PR. The
+          # component comes from release-please-config.json, so tags match the
+          # ones release-please creates: <component>-v<version>.
+          packages=$(jq -c -n \
+            --slurpfile now "$manifest" \
+            --slurpfile before <(git show "$BEFORE:$manifest") \
+            --slurpfile config release-please-config.json '
+            [$now[0] | to_entries[] | select($before[0][.key] != .value)
+             | .key as $p | .value as $v | $before[0][$p] as $prev
+             | ($config[0].packages[$p].component // ($p | split("/") | last)) as $c
+             | {package: $p, component: $c, version: $v, tag: "\($c)-v\($v)",
+                previous_tag: (if $prev then "\($c)-v\($prev)" else "" end)}]')
+          [ "$(jq length <<<"$packages")" -gt 0 ] || no_release "no package version changed"
+          echo "Release PR #$pr:"
+          jq -r '.[] | "  \(.component) \(.previous_tag) -> \(.tag)"' <<<"$packages"
+          {
+            echo "release=true"
+            echo "packages=$packages"
+            echo "sha=$GITHUB_SHA"
+          } >>"$GITHUB_OUTPUT"
+
+      - if: steps.detect.outputs.release == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+      - if: steps.detect.outputs.release == 'true'
+        run: npm ci
+
+      # A host with approval: true in its vars.yaml releases only after a
+      # prod-approvers member approves the run (the release-approval environment).
+      - name: Check for hosts that need approval
+        id: approval
+        if: steps.detect.outputs.release == 'true'
+        env:
+          PACKAGES: ${{ steps.detect.outputs.packages }}
+        run: |
+          set -euo pipefail
+          hosts=$(node --input-type=module -e '
+            import { vars } from "./scripts/lib.mjs";
+            const packages = JSON.parse(process.env.PACKAGES);
+            console.log(packages.map((p) => p.component).filter((h) => vars(h).approval === true).join(" "));')
+          if [ -n "$hosts" ]; then
+            echo "Needs a prod-approvers approval: $hosts"
+            echo "approval=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "approval=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  approve:
+    name: Approve the release
+    needs: detect
+    if: needs.detect.outputs.release == 'true' && needs.detect.outputs.approval == 'true'
+    runs-on: ubuntu-latest
+    # Required reviewers: the prod-approvers team. Holds no secrets.
+    environment: release-approval
+    permissions:
+      actions: read
+    steps:
+      # Without required reviewers the environment holds nothing back, for
+      # example when GitHub creates it on first use, so the run stops here.
+      - name: Check that the environment needs a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release-approval" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length')
+          if [ "$reviewers" -eq 0 ]; then
+            echo "::error::The release-approval environment has no required reviewers, so nobody approved this release."
+            exit 1
+          fi
+          echo "Approved."
+
+  release:
+    name: Tag and release
+    needs: [detect, approve]
+    # approve is skipped when no released host needs approval; a rejected
+    # approval fails it, so nothing is tagged or published. A failed detect
+    # stops the release too, because approve is then skipped as well.
+    if: >-
+      !cancelled() && needs.detect.result == 'success'
+      && needs.detect.outputs.release == 'true'
+      && (needs.approve.result == 'success' || needs.approve.result == 'skipped')
+    runs-on: ubuntu-latest
+    # The release environment deploys only from main.
+    environment: release
+    concurrency:
+      group: ${{ github.workflow }}-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      PACKAGES: ${{ needs.detect.outputs.packages }}
+      COMMIT: ${{ needs.detect.outputs.sha }}
+    steps:
+      # A re-run after a partial release finds its own tags and goes on to the notes.
+      - name: Check the tags
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for tag in $(jq -r '.[].tag' <<<"$PACKAGES"); do
+            if ! ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>/dev/null); then
+              missing=1
+              continue
+            fi
+            sha=$(jq -r .object.sha <<<"$ref")
+            if [ "$(jq -r .object.type <<<"$ref")" = tag ]; then
+              sha=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .object.sha)
+            fi
+            if [ "$sha" != "$COMMIT" ]; then
+              echo "::error::The tag $tag already exists on another commit ($sha)."
+              exit 1
+            fi
+            echo "::notice::The tag $tag already exists on this commit."
+          done
+          echo "missing=$missing" >>"$GITHUB_OUTPUT"
+
+      # One run creates the tag and GitHub release of every package in the merged release PR.
+      - name: Create the tags and GitHub releases
+        if: steps.tags.outputs.missing == '1'
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+  publish:
+    name: Publish ${{ matrix.component }}
+    needs: [detect, release]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.packages) }}
+    env:
+      COMPONENT: ${{ matrix.component }}
+      VERSION: ${{ matrix.version }}
+      TAG: ${{ matrix.tag }}
+      PREVIOUS_TAG: ${{ matrix.previous_tag }}
+      COMMIT: ${{ needs.detect.outputs.sha }}
+    steps:
+      - name: Set the release title and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The first release of a host has no previous tag to compare with.
+          previous=()
+          if [ -n "$PREVIOUS_TAG" ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$PREVIOUS_TAG" >/dev/null 2>&1; then
+            previous=(-f "previous_tag_name=$PREVIOUS_TAG")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f "tag_name=$TAG" "${previous[@]}" --jq .body |
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file -
+
+      # Steps that publish a host somewhere else go here, selected by component,
+      # for example: if: matrix.component == 'openai'. Mirror repos are the mirror
+      # job below; uploads done by hand get a Slack reminder from upload-reminder.
+
+      - name: Write the summary
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo "## $COMPONENT $VERSION"
+            echo "- Tag: [$TAG]($repo/tree/$TAG)"
+            echo "- Release: [$TAG]($repo/releases/tag/$TAG)"
+            echo "- Commit: [${COMMIT:0:7}]($repo/commit/$COMMIT)"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  # The Airflow host is also a Python package, published to PyPI as
+  # airflow-provider-zenrows. Trusted publishing mints a short-lived token from
+  # this job's own OIDC identity, so the repository stores no PyPI credential, but
+  # it binds that identity to this workflow's file name and to this environment
+  # name: renaming either breaks the publisher.
+  #
+  # EXPECTED TO FAIL UNTIL SOMEBODY CREATES THE PYPI PROJECT. A pending publisher
+  # has to exist before the first upload and only a person can create one, on
+  # pypi.org under Your projects, Publishing, for the project name
+  # airflow-provider-zenrows from ZenRows/zenrows-integrations, workflow
+  # release.yml, environment release. Everything else in the release still tags,
+  # publishes and mirrors; re-run this job once the publisher is there.
+  publish-pypi:
+    name: Publish airflow-provider-zenrows to PyPI
+    needs: [detect, release]
+    if: >-
+      !cancelled() && needs.release.result == 'success'
+      && contains(fromJSON(needs.detect.outputs.packages).*.component, 'airflow')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      COMMIT: ${{ needs.detect.outputs.sha }}
+      PACKAGES: ${{ needs.detect.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@e9d6f990972a57673cdb72ec29e19d42ba28880f # v6.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Read the released version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.[] | select(.component == "airflow") | .version' <<<"$PACKAGES")
+          [ -n "$version" ] || { echo "::error::This release has no airflow version."; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: Build the sdist and the wheel
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          pip install --quiet build==1.3.0
+          python -m build --outdir "$RUNNER_TEMP/pypi" dist/airflow
+          # What is uploaded has to be the version that was tagged.
+          test -f "$RUNNER_TEMP/pypi/airflow_provider_zenrows-$VERSION.tar.gz"
+          test -f "$RUNNER_TEMP/pypi/airflow_provider_zenrows-$VERSION-py3-none-any.whl"
+
+      # A re-run after a partial release finds its own upload and stops there.
+      - name: Check PyPI
+        id: pypi
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          status=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://pypi.org/pypi/airflow-provider-zenrows/$VERSION/json")
+          if [ "$status" = 200 ]; then
+            echo "::notice::airflow-provider-zenrows $VERSION is already on PyPI. Publishing is skipped."
+            echo "published=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to PyPI
+        if: steps.pypi.outputs.published != 'true'
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: ${{ runner.temp }}/pypi
+
+      - name: Write the summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo "## airflow-provider-zenrows $VERSION"
+            echo "- PyPI: [airflow-provider-zenrows $VERSION](https://pypi.org/project/airflow-provider-zenrows/$VERSION/)"
+            echo "- Commit: [${COMMIT:0:7}]($repo/commit/$COMMIT)"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  # Each released host with mirror: in its vars.yaml is pushed to that repo; for
+  # the others this is a no-op.
+  mirror:
+    name: Mirror ${{ matrix.component }}
+    needs: [detect, release]
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.packages) }}
+    uses: ./.github/workflows/mirror.yml
+    with:
+      host: ${{ matrix.component }}
+      tag: ${{ matrix.tag }}
+    secrets: inherit
+
+  # Each released host with upload: in its vars.yaml gets a reminder in
+  # #proj-integrations to upload it by hand; for the others this is a no-op.
+  upload-reminder:
+    name: Upload reminder ${{ matrix.component }}
+    needs: [detect, release]
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.packages) }}
+    uses: ./.github/workflows/upload-reminder.yml
+    with:
+      host: ${{ matrix.component }}
+      tag: ${{ matrix.tag }}
+    secrets: inherit
