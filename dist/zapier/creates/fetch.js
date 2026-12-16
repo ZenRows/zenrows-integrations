@@ -6,7 +6,7 @@ const perform = (z, bundle) => zenrowsClient.callOperation(z, bundle, {"method":
 
 module.exports = {
   display: {
-    description: "Retrieve a URL through Zenrows and return its content. The same operation covers Extract (extract=auto or css_extractor), format conversion (response_type), screenshots and structured output, because they are configurations of one request rather than separate endpoints.",
+    description: "Get a page's content whole, as HTML, Markdown, plaintext or a PDF. To get named fields as JSON instead, use Extract Structured Data.",
     hidden: false,
     label: "Fetch Page",
   },
