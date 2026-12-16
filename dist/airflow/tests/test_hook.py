@@ -1,0 +1,183 @@
+"""The hook: where the key goes, which host serves what, and how a drain ends."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+import respx
+
+from conftest import API_KEY
+from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError
+from zenrows_provider.hooks.zenrows import PageResponse, ZenrowsHook, poll_delays
+
+JOB = "01M9ZTD3XF88J591KZ8Q4AF24R"
+
+
+@pytest.fixture
+def hook(zenrows_conn: str) -> ZenrowsHook:
+    return ZenrowsHook(zenrows_conn)
+
+
+def test_the_connection_parses_into_both_hosts_and_a_number(hook: ZenrowsHook):
+    settings = hook.get_conn()
+    assert settings.api_key == API_KEY
+    assert settings.api_url == "https://api.zenrows.com"
+    assert settings.batch_url == "https://async.api.zenrows.com"
+    # Airflow hands extras back as strings whatever the declared schema says.
+    assert settings.timeout == 5.0
+
+
+def test_a_connection_without_a_key_fails_the_task_rather_than_the_request(monkeypatch):
+    monkeypatch.setenv("AIRFLOW_CONN_NO_KEY", '{"conn_type": "zenrows", "host": "https://api.zenrows.com"}')
+    with pytest.raises(ZenrowsFatalError, match="no Zenrows API key"):
+        ZenrowsHook("no_key").get_conn()
+
+
+def test_the_key_travels_in_a_header_and_never_in_the_url(hook: ZenrowsHook):
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(host="api.zenrows.com", path="/v1/").mock(
+            return_value=httpx.Response(200, text="<html></html>", headers={"Content-Type": "text/html"})
+        )
+        hook.fetch("https://example.com/", {"js_render": True})
+        request = route.calls.last.request
+    assert request.headers["X-API-Key"] == API_KEY
+    assert request.headers["X-ZenRows-Client"] == "airflow"
+    assert API_KEY not in str(request.url)
+    assert "apikey" not in str(request.url)
+    assert request.url.params["js_render"] == "true"
+
+
+def test_a_parameter_left_unset_is_not_sent(hook: ZenrowsHook):
+    """``mode=auto`` plus an explicit ``js_render=false`` is a 400, so an unset
+    parameter has to stay unsent rather than default to False."""
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(host="api.zenrows.com", path="/v1/").mock(
+            return_value=httpx.Response(200, text="ok", headers={"Content-Type": "text/plain"})
+        )
+        hook.fetch("https://example.com/", {"mode": "auto", "js_render": None})
+        params = route.calls.last.request.url.params
+    assert params["mode"] == "auto"
+    assert "js_render" not in params
+
+
+def test_batch_goes_to_the_async_host_and_crawl_does_not(hook: ZenrowsHook):
+    with respx.mock(assert_all_called=True) as router:
+        batch = router.get(host="async.api.zenrows.com", path=f"/v1/jobs/{JOB}").mock(
+            return_value=httpx.Response(200, json={"job_id": JOB, "latest_run": {"status": "completed"}})
+        )
+        crawl = router.get(host="api.zenrows.com", path="/v1/crawls/c_1").mock(
+            return_value=httpx.Response(200, json={"crawl_id": "c_1", "status": "completed"})
+        )
+        hook.get_job("batch", JOB)
+        hook.get_job("crawl", "c_1")
+        assert batch.called and crawl.called
+
+
+def test_the_drain_follows_the_cursor_to_the_end(hook: ZenrowsHook):
+    pages = [
+        httpx.Response(200, json={"results": [{"task_id": "a"}], "next_cursor": "c1"}),
+        httpx.Response(200, json={"results": [{"task_id": "b"}], "next_cursor": "c2"}),
+        httpx.Response(200, json={"results": [{"task_id": "c"}]}),
+    ]
+    with respx.mock(assert_all_called=False) as router:
+        router.get(host="async.api.zenrows.com", path=f"/v1/jobs/{JOB}/results").mock(side_effect=pages)
+        rows = list(hook.iter_results("batch", JOB))
+    assert [row["task_id"] for row in rows] == ["a", "b", "c"]
+
+
+def test_a_cursor_that_does_not_advance_stops_instead_of_looping(hook: ZenrowsHook):
+    with respx.mock(assert_all_called=False) as router:
+        router.get(host="async.api.zenrows.com", path=f"/v1/jobs/{JOB}/results").mock(
+            return_value=httpx.Response(200, json={"results": [{"task_id": "a"}], "next_cursor": "same"})
+        )
+        with pytest.raises(ZenrowsError, match="same results cursor twice"):
+            list(hook.iter_results("batch", JOB))
+
+
+def test_a_running_crawl_cannot_be_drained(hook: ZenrowsHook):
+    """A running crawl never returns a null cursor, so draining one would page for
+    as long as the crawl runs."""
+    with respx.mock(assert_all_called=False) as router:
+        router.get(host="api.zenrows.com", path="/v1/crawls/c_1").mock(
+            return_value=httpx.Response(200, json={"crawl_id": "c_1", "status": "running", "next_cursor": "c1"})
+        )
+        with pytest.raises(ZenrowsFatalError, match="still running"):
+            list(hook.iter_results("crawl", "c_1"))
+
+
+def test_a_failure_the_same_request_would_hit_again_is_not_retried(hook: ZenrowsHook):
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(host="async.api.zenrows.com", path=f"/v1/jobs/{JOB}").mock(
+            return_value=httpx.Response(401, json={"code": "AUTH002", "detail": "Invalid API key."})
+        )
+        with pytest.raises(ZenrowsFatalError):
+            hook.get_job("batch", JOB)
+        assert route.call_count == 1
+
+
+def test_a_read_that_failed_once_is_tried_again(hook: ZenrowsHook):
+    with respx.mock(assert_all_called=False) as router:
+        # Retry-After keeps the test off the backoff schedule.
+        route = router.get(host="async.api.zenrows.com", path=f"/v1/jobs/{JOB}").mock(
+            side_effect=[
+                httpx.Response(503, headers={"Retry-After": "0"}, json={"code": "internal"}),
+                httpx.Response(200, json={"job_id": JOB, "latest_run": {"status": "completed"}}),
+            ]
+        )
+        assert hook.get_job("batch", JOB).status == "completed"
+        assert route.call_count == 2
+
+
+def test_a_fetch_is_never_retried_inside_the_hook(hook: ZenrowsHook):
+    """A Fetch that timed out on our side may have succeeded and been billed on
+    theirs, so that budget belongs to the task's own retries."""
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(host="api.zenrows.com", path="/v1/").mock(
+            return_value=httpx.Response(503, json={"code": "internal", "detail": "Try again."})
+        )
+        with pytest.raises(ZenrowsError):
+            hook.fetch("https://example.com/")
+        assert route.call_count == 1
+
+
+def test_the_idempotency_key_ignores_the_try_number(context):
+    """A worker that submits and dies before recording the id must get the same job
+    back, not a second billed one."""
+    body = {"url": "https://example.com/"}
+    first = ZenrowsHook.idempotency_key(context, body)
+    context["ti"].try_number = 7
+    assert ZenrowsHook.idempotency_key(context, body) == first
+    assert ZenrowsHook.idempotency_key(context, {"url": "https://other.example/"}) != first
+    assert len(first) == 64
+
+
+def test_the_connection_test_spends_no_credit(hook: ZenrowsHook):
+    with respx.mock(assert_all_called=True) as router:
+        router.get(host="api.zenrows.com", path="/v1/extract/domains").mock(
+            return_value=httpx.Response(200, json={"domains": []})
+        )
+        assert hook.test_connection() == (True, "Connected to Zenrows.")
+
+
+def test_a_bad_key_is_reported_rather_than_raised(hook: ZenrowsHook):
+    with respx.mock(assert_all_called=False) as router:
+        router.get(host="api.zenrows.com", path="/v1/extract/domains").mock(
+            return_value=httpx.Response(401, json={"code": "AUTH002", "detail": "Invalid API key."})
+        )
+        ok, message = hook.test_connection()
+    assert ok is False
+    assert "AUTH002" in message
+
+
+def test_the_first_polls_come_quickly_then_settle_at_the_interval():
+    delays = poll_delays(30.0)
+    assert [round(next(delays), 2) for _ in range(5)] == [2.0, 3.0, 4.5, 6.75, 10.12]
+    assert [next(delays) for _ in range(20)][-1] == 30.0
+
+
+def test_a_body_that_is_not_text_still_reaches_xcom():
+    page = PageResponse(b"%PDF-1.7", "application/pdf", 200, "r1", 5.0)
+    pushed = page.to_xcom()
+    assert pushed["content_encoding"] == "base64"
+    assert pushed["content"] == "JVBERi0xLjc="
+    assert PageResponse(b"hi", "text/html", 200, None, None).to_xcom()["content"] == "hi"
