@@ -11,7 +11,8 @@ host**: `dist/monid/connectors/zenrows/` is the connector exactly as it sits at
 ## The two endpoints
 
 Both sit on one wire surface, `GET https://api.zenrows.com/v1/`, with query
-parameters and `X-API-Key` auth.
+parameters and `X-API-Key` auth. Every request also sends `X-ZenRows-Client: monid`,
+so Zenrows can tell Monid's traffic from other integrations'.
 
 | Doc | What it returns |
 |---|---|

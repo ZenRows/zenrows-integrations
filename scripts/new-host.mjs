@@ -144,4 +144,7 @@ Created platforms/${id}/ from templates. Next:
      (npm run validate fails until they're gone). readme/setup.md's first TODO covers
      moving plugin.json and mcp.json to the layout ${name} reads.
   2. npm run render, then npm run validate, and commit platforms/${id}, dist/${id}
-     and the release-please files together.`);
+     and the release-please files together.
+  3. Add ${id} to the gateway's client registry (internal/server/api/middlewares/mcptag/
+     in the gateway repository) so its traffic is counted. A code host
+     also sends X-ZenRows-Client: ${id} on every request (see CONTRIBUTING.md).`);
