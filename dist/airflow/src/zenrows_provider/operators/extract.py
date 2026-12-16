@@ -85,4 +85,24 @@ class ZenrowsExtractOperator(BaseOperator):
     def execute(self, context: Context) -> dict[str, Any]:
         page = ZenrowsHook(self.zenrows_conn_id).fetch(self.url, self._params())
         context["ti"].xcom_push(key="zenrows_request_id", value=page.request_id)
-        return {"data": page.json(), "request_id": page.request_id, "credits": page.credits}
+        return {
+            "data": _fields(page.json()),
+            "request_id": page.request_id,
+            "credits": page.credits,
+        }
+
+
+def _fields(body: Any) -> Any:
+    """The extracted fields, without the copy of the page that comes with them.
+
+    `extract=auto`, `native` and `standard` answer `{"html": ..., "parsed": ...}`,
+    where `html` is the whole page: 31 KB for a small catalogue page, measured.
+    XCom is stored in Airflow's metadata database, so returning that would write
+    the page into the database on every run of every Extract task. `parsed` is
+    what the operator was asked for, and the page is one Fetch away if anyone
+    wants it. A `css_extractor` request answers the caller's own keys with no
+    envelope, so anything that is not the envelope passes through untouched.
+    """
+    if isinstance(body, dict) and "parsed" in body and "html" in body:
+        return body["parsed"]
+    return body

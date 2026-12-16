@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -55,14 +57,32 @@ class TestFetch:
 
 
 class TestExtract:
-    def test_it_returns_the_parsed_fields(self, context, zenrows_conn):
+    def test_it_returns_the_parsed_fields_and_drops_the_page(self, context, zenrows_conn):
+        """The real `extract=auto` body, recorded from a live response: the fields
+        arrive wrapped next to a full copy of the page. XCom is the metadata
+        database, so the page must not travel in it."""
         operator = ZenrowsExtractOperator(
             task_id="t", url="https://example.com/", extract="auto", zenrows_conn_id=zenrows_conn
         )
-        with fetch_mock(json={"products": [{"name": "Book"}]}, headers={"X-Request-Id": "r2"}):
+        envelope = {"html": "<html>" + "x" * 31000 + "</html>", "parsed": {"products": [{"name": "Book"}]}}
+        with fetch_mock(json=envelope, headers={"X-Request-Id": "r2"}):
             result = operator.execute(context)
         assert result["data"] == {"products": [{"name": "Book"}]}
+        assert "html" not in json.dumps(result)
         assert result["request_id"] == "r2"
+
+    def test_a_css_extractor_body_passes_through(self, context, zenrows_conn):
+        """Recorded from a live response too: a css_extractor request answers the
+        caller's own keys with no envelope, so there is nothing to unwrap."""
+        operator = ZenrowsExtractOperator(
+            task_id="t",
+            url="https://example.com/",
+            css_extractor='{"titles": "h1"}',
+            zenrows_conn_id=zenrows_conn,
+        )
+        with fetch_mock(json={"titles": "Test Sites"}, headers={"X-Request-Id": "r3"}):
+            result = operator.execute(context)
+        assert result["data"] == {"titles": "Test Sites"}
 
     @pytest.mark.parametrize(
         "kwargs",
