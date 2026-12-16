@@ -175,6 +175,18 @@ def test_the_first_polls_come_quickly_then_settle_at_the_interval():
     assert [next(delays) for _ in range(20)][-1] == 30.0
 
 
+@pytest.mark.asyncio
+async def test_the_connection_resolves_where_the_async_lookup_cannot(hook: ZenrowsHook, monkeypatch):
+    """Airflow 3.1's async connection lookup goes only through the task supervisor,
+    which a triggerer process does not have, so it raises there."""
+
+    async def unavailable(_conn_id):
+        raise ImportError("cannot import name 'SUPERVISOR_COMMS'")
+
+    monkeypatch.setattr(hook, "aget_connection", unavailable)
+    assert (await hook.aget_conn()).api_key == API_KEY
+
+
 def test_a_body_that_is_not_text_still_reaches_xcom():
     page = PageResponse(b"%PDF-1.7", "application/pdf", 200, "r1", 5.0)
     pushed = page.to_xcom()

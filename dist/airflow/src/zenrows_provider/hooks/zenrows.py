@@ -199,9 +199,18 @@ class ZenrowsHook(BaseHook):
         return _parse_settings(self.get_connection(self.zenrows_conn_id))
 
     async def aget_conn(self) -> _Settings:
-        # Calling the sync get_connection from the event loop can deadlock
-        # against the supervisor when another coroutine is already talking to it.
-        return _parse_settings(await self.aget_connection(self.zenrows_conn_id))
+        try:
+            # The documented path: calling the sync get_connection from the event
+            # loop thread can deadlock against the supervisor when another
+            # coroutine is already talking to it.
+            conn = await self.aget_connection(self.zenrows_conn_id)
+        except ImportError:
+            # Airflow 3.1's async lookup reads the connection only through the
+            # task supervisor, which a triggerer process does not have, so it
+            # raises on the import of SUPERVISOR_COMMS. A worker thread keeps the
+            # event loop free, which is the part that actually matters here.
+            conn = await asyncio.to_thread(self.get_connection, self.zenrows_conn_id)
+        return _parse_settings(conn)
 
     def test_connection(self) -> tuple[bool, str]:
         """Read the prepared Extract domains, which is free and answers 401 on a

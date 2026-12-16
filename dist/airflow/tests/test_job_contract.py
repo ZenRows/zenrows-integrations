@@ -15,7 +15,10 @@ from typing import Any
 import httpx
 import pytest
 import respx
-from airflow.sdk.exceptions import TaskDeferred
+try:
+    from airflow.sdk.exceptions import TaskDeferred
+except ImportError:  # Airflow 3.1
+    from airflow.exceptions import TaskDeferred
 
 from conftest import API_KEY, FakeTaskInstance
 from zenrows_provider.operators.batch import ZenrowsBatchOperator
