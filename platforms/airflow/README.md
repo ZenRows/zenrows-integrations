@@ -83,6 +83,12 @@ must agree on.
   down.
 - **Changing a trigger needs a triggerer restart.** The running triggerer keeps
   the old module. Recreate the container when testing a trigger change.
+- **The async connection lookup does not work in a 3.1 triggerer.**
+  `aget_connection` reads the connection through the task supervisor there, and
+  a triggerer has none, so it raises on importing `SUPERVISOR_COMMS`. The hook
+  falls back to reading it in a worker thread, which keeps the event loop free
+  and is the part that matters. Later releases resolve it without the
+  supervisor, so the fallback is dead code on them.
 
 ## The gate
 
@@ -90,12 +96,16 @@ must agree on.
 bash platforms/airflow/scripts/check.sh
 ```
 
-It checks that the committed render is current, builds the wheel in the Airflow
-image pinned in `vars.yaml`, and installs that wheel into one container per
-Airflow version in `airflow_versions`, each with that version's official
-constraints file, running the unit suite in each. Every pin is in `vars.yaml`, so
-moving one is its own pull request. It needs Docker and network access, no
-Python of its own, and no credentials: nothing in it calls the Zenrows API.
+It checks that the committed render is current, builds the wheel, and installs
+that wheel into one container per Airflow version in `airflow_versions`, each
+with that version's own official constraints file. In each it runs the unit
+suite and then Airflow's own provider discovery, because a package that imports
+cleanly can still fail to register. Every pin is in `vars.yaml`, so moving one is
+its own pull request. It needs Docker and network access, no Python of its own,
+and no credentials: nothing in it calls the Zenrows API.
+
+Installing each release under its own constraints file is not belt-and-braces. A
+bare `pip install apache-airflow==3.1.0` in a clean image does not resolve.
 
 `.github/workflows/airflow.yml` runs the same script.
 

@@ -5,12 +5,9 @@ host: "Airflow"
 host_full: "Apache Airflow"
 # Releases go to PyPI from the release workflow, so nobody uploads anything by hand.
 upload: false
-# The image scripts/check.sh builds the wheel in. It is the image the end-to-end
-# run uses too, so the wheel is built by the same pip that will install it.
-airflow_image: "apache/airflow:3.4.1-python3.12"
-# The image the gate installs the wheel into, one run per version in
-# airflow_versions. Its Python is the lowest the package supports, so a 3.11
-# syntax slip cannot pass on a 3.12 runner.
+# The image the gate builds the wheel in and installs it into, one run per
+# version in airflow_versions. Its Python is the lowest the package supports, so
+# a 3.11 syntax slip cannot pass on a 3.12 runner.
 python_image: "python:3.11-slim"
 # Every Airflow the package claims to work on gets a run: the declared floor,
 # the release that moved `conf` and `AirflowFailException` into airflow.sdk
