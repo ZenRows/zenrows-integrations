@@ -1,0 +1,159 @@
+# Zenrows provider for Apache Airflow
+
+Operators, a hook and a trigger for the Zenrows API: Fetch one page, Extract
+structured fields from one page, run a Batch job over many URLs, and Crawl a
+site from one start URL.
+
+Source: https://github.com/ZenRows/zenrows-integrations/tree/main/dist/airflow
+
+## Installation
+
+```bash
+pip install airflow-provider-zenrows
+```
+
+It needs Apache Airflow 3.1 or newer on Python 3.11 or newer, and brings no
+dependency of its own.
+
+## The connection
+
+Add one connection of type **Zenrows**. Its id defaults to `zenrows_default`.
+
+| Field | What it holds |
+|---|---|
+| Password | Your Zenrows API key, from the [Zenrows dashboard](https://app.zenrows.com/). |
+| Host | The API base URL. Leave it blank for `https://api.zenrows.com`. |
+| Batch API URL | Batch runs on its own host. Leave it blank for `https://async.api.zenrows.com`. |
+| Timeout (s) | How long one HTTP request may take. Leave it blank for 180. |
+
+Without the UI:
+
+```bash
+airflow connections add zenrows_default --conn-json '{
+  "conn_type": "zenrows",
+  "password": "YOUR_API_KEY"
+}'
+```
+
+The key travels in the `X-API-Key` header and never in a URL, so a failed
+request cannot write it into a task log.
+
+## Fetch one page
+
+```python
+from zenrows_provider.operators.fetch import ZenrowsFetchOperator
+
+page = ZenrowsFetchOperator(
+    task_id="page",
+    url="{{ params.url }}",
+    js_render=True,
+    response_type="markdown",
+)
+```
+
+It returns `{"content", "content_type", "status_code", "request_id", "credits"}`.
+Quote `request_id` in a support ticket.
+
+## Extract structured fields
+
+```python
+from zenrows_provider.operators.extract import ZenrowsExtractOperator
+
+fields = ZenrowsExtractOperator(
+    task_id="fields",
+    url="{{ params.url }}",
+    extract="auto",
+)
+```
+
+It returns `{"data", "request_id", "credits"}`, where `data` is the parsed JSON.
+Pass `css_extractor` instead of `extract` to map your own keys to CSS selectors;
+exactly one of the two is required. A domain Zenrows has not prepared yet answers
+403 `REQS007`, which fails the task without retrying it.
+
+## Batch many URLs
+
+```python
+from datetime import timedelta
+
+from zenrows_provider.operators.batch import ZenrowsBatchOperator
+
+job = ZenrowsBatchOperator(
+    task_id="job",
+    urls=["https://example.com/a", "https://example.com/b"],
+    zenrows_params={"js_render": True},
+    deferrable=True,
+    poll_interval=30.0,
+    job_timeout=timedelta(hours=6),
+)
+```
+
+It returns `{"job_id", "status", "total", "successful", "failed",
+"failure_reasons", "results", "results_truncated"}`. Each result row names a task
+and how it ended; page bodies stay in Zenrows, because XCom is the metadata
+database. Read one with
+`ZenrowsHook().get_batch_task_content(job_id, task_id)`.
+
+## Crawl a site
+
+```python
+from zenrows_provider.operators.crawl import ZenrowsCrawlOperator
+
+crawl = ZenrowsCrawlOperator(
+    task_id="crawl",
+    url="https://example.com/",
+    max_pages=50,
+    include_patterns=["/docs/"],
+    deferrable=True,
+)
+```
+
+It returns `{"crawl_id", "status", "stop_reason", "pages_fetched",
+"pages_failed", "items_found", "results", "results_truncated"}`. A crawl that
+stops because it reached `max_items` or `max_pages` is a success: the reason is
+in `stop_reason`, not in an exception.
+
+## Waiting without holding a worker
+
+Batch and Crawl take `deferrable=True`, which hands the wait to the triggerer and
+frees the worker slot and the pool slot for the whole job. Your deployment needs
+a running `airflow triggerer` for it. Leave it off and the operator polls in
+place, which is simpler and costs one worker slot per running job.
+
+Set `[operators] default_deferrable = True` in your Airflow configuration to
+make it the default for every operator that offers it.
+
+Both branches end at `job_timeout`, a real `timedelta`, which is also what
+`defer()` is given. A deferral with no timeout would sit in `deferred` forever on
+a deployment whose triggerer is down, because nothing reaps it.
+
+## Retries
+
+A failure the same request would hit again (a bad key, no credits, a malformed
+request, an unprepared domain) raises a `ZenrowsFatalError`, which fails the task
+at once instead of spending its retry budget. Everything else raises
+`ZenrowsError`, which your task's `retries` governs as usual. The classification
+survives a deferral, so a deferred task that runs out of credits fails once.
+
+```python
+from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError
+```
+
+## Paying twice for one job
+
+Both create endpoints take an `Idempotency-Key`, and the operators send one
+derived from the DAG id, the task id, the run id, the map index and the request
+body, with no try number. A worker that submits a job and dies before recording
+its id therefore gets the same job back on its retry rather than a second billed
+one. Pass `idempotency_key` yourself, templated, to force a fresh job.
+
+## Cost
+
+- Fetch and Extract: Zenrows charges 1 credit for a basic request, 5 with JavaScript rendering, 10 with premium proxies and 25 with both, the same on every plan.
+- Batch and Crawl: A job is billed after it runs, by the credits each page or task it fetches uses: 1 credit for a basic request, 5 with JavaScript rendering, 10 with premium proxies and 25 with both, the same on every plan.
+- Reading a job, a crawl or their results: This call uses no credits.
+
+## Support
+
+- Documentation: https://docs.zenrows.com
+- Contact: integrations@zenrows.com

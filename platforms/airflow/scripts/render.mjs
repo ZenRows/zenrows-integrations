@@ -1,0 +1,210 @@
+// Two files this host cannot keep as source.
+//
+// 1. src/zenrows_provider/__init__.py carries __version__. Python is outside the
+//    render's textFile regex, so a {{version}} written there would ship
+//    unfilled; emitting the module here is the only way its version can come
+//    from .release-please-manifest.json like every other host's. It carries the
+//    release-please annotation as well, so a release PR rewrites the committed
+//    copy to the same bytes this renderer would produce.
+// 2. README.md. A code host's platforms/<host>/README.md documents the
+//    integration in this repo and is deliberately left out of dist/, but PyPI
+//    shows a package's own README on its project page, so the package needs
+//    one. The two have different readers: the one in platforms/ is for whoever
+//    maintains this host, this one is for whoever installs the provider.
+//
+// fill() is not applied to what a host renderer returns, so it is called here.
+// That is what lets the cost sentences come from shared/billing.yaml rather
+// than being written out, which would go stale the next time the rates move.
+//
+// npm run render runs this.
+
+const where = "platforms/airflow/scripts/render.mjs";
+
+const versionModule = (version) => `"""The Zenrows provider for Apache Airflow.
+
+Importing this module must stay cheap: provider discovery imports the package
+before it imports anything else, so nothing here may import Airflow.
+"""
+
+from __future__ import annotations
+
+__version__ = "${version}"  # x-release-please-version
+
+__all__ = ["__version__"]
+`;
+
+const readme = `# Zenrows provider for Apache Airflow
+
+Operators, a hook and a trigger for the Zenrows API: Fetch one page, Extract
+structured fields from one page, run a Batch job over many URLs, and Crawl a
+site from one start URL.
+
+Source: https://github.com/ZenRows/zenrows-integrations/tree/main/dist/airflow
+
+## Installation
+
+\`\`\`bash
+pip install airflow-provider-zenrows
+\`\`\`
+
+It needs Apache Airflow 3.1 or newer on Python 3.11 or newer, and brings no
+dependency of its own.
+
+## The connection
+
+Add one connection of type **Zenrows**. Its id defaults to \`zenrows_default\`.
+
+| Field | What it holds |
+|---|---|
+| Password | Your Zenrows API key, from the [Zenrows dashboard](https://app.zenrows.com/). |
+| Host | The API base URL. Leave it blank for \`https://api.zenrows.com\`. |
+| Batch API URL | Batch runs on its own host. Leave it blank for \`https://async.api.zenrows.com\`. |
+| Timeout (s) | How long one HTTP request may take. Leave it blank for 180. |
+
+Without the UI:
+
+\`\`\`bash
+airflow connections add zenrows_default --conn-json '{
+  "conn_type": "zenrows",
+  "password": "YOUR_API_KEY"
+}'
+\`\`\`
+
+The key travels in the \`X-API-Key\` header and never in a URL, so a failed
+request cannot write it into a task log.
+
+## Fetch one page
+
+\`\`\`python
+from zenrows_provider.operators.fetch import ZenrowsFetchOperator
+
+page = ZenrowsFetchOperator(
+    task_id="page",
+    url="{{ params.url }}",
+    js_render=True,
+    response_type="markdown",
+)
+\`\`\`
+
+It returns \`{"content", "content_type", "status_code", "request_id", "credits"}\`.
+Quote \`request_id\` in a support ticket.
+
+## Extract structured fields
+
+\`\`\`python
+from zenrows_provider.operators.extract import ZenrowsExtractOperator
+
+fields = ZenrowsExtractOperator(
+    task_id="fields",
+    url="{{ params.url }}",
+    extract="auto",
+)
+\`\`\`
+
+It returns \`{"data", "request_id", "credits"}\`, where \`data\` is the parsed JSON.
+Pass \`css_extractor\` instead of \`extract\` to map your own keys to CSS selectors;
+exactly one of the two is required. A domain Zenrows has not prepared yet answers
+403 \`REQS007\`, which fails the task without retrying it.
+
+## Batch many URLs
+
+\`\`\`python
+from datetime import timedelta
+
+from zenrows_provider.operators.batch import ZenrowsBatchOperator
+
+job = ZenrowsBatchOperator(
+    task_id="job",
+    urls=["https://example.com/a", "https://example.com/b"],
+    zenrows_params={"js_render": True},
+    deferrable=True,
+    poll_interval=30.0,
+    job_timeout=timedelta(hours=6),
+)
+\`\`\`
+
+It returns \`{"job_id", "status", "total", "successful", "failed",
+"failure_reasons", "results", "results_truncated"}\`. Each result row names a task
+and how it ended; page bodies stay in Zenrows, because XCom is the metadata
+database. Read one with
+\`ZenrowsHook().get_batch_task_content(job_id, task_id)\`.
+
+## Crawl a site
+
+\`\`\`python
+from zenrows_provider.operators.crawl import ZenrowsCrawlOperator
+
+crawl = ZenrowsCrawlOperator(
+    task_id="crawl",
+    url="https://example.com/",
+    max_pages=50,
+    include_patterns=["/docs/"],
+    deferrable=True,
+)
+\`\`\`
+
+It returns \`{"crawl_id", "status", "stop_reason", "pages_fetched",
+"pages_failed", "items_found", "results", "results_truncated"}\`. A crawl that
+stops because it reached \`max_items\` or \`max_pages\` is a success: the reason is
+in \`stop_reason\`, not in an exception.
+
+## Waiting without holding a worker
+
+Batch and Crawl take \`deferrable=True\`, which hands the wait to the triggerer and
+frees the worker slot and the pool slot for the whole job. Your deployment needs
+a running \`airflow triggerer\` for it. Leave it off and the operator polls in
+place, which is simpler and costs one worker slot per running job.
+
+Set \`[operators] default_deferrable = True\` in your Airflow configuration to
+make it the default for every operator that offers it.
+
+Both branches end at \`job_timeout\`, a real \`timedelta\`, which is also what
+\`defer()\` is given. A deferral with no timeout would sit in \`deferred\` forever on
+a deployment whose triggerer is down, because nothing reaps it.
+
+## Retries
+
+A failure the same request would hit again (a bad key, no credits, a malformed
+request, an unprepared domain) raises a \`ZenrowsFatalError\`, which fails the task
+at once instead of spending its retry budget. Everything else raises
+\`ZenrowsError\`, which your task's \`retries\` governs as usual. The classification
+survives a deferral, so a deferred task that runs out of credits fails once.
+
+\`\`\`python
+from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError
+\`\`\`
+
+## Paying twice for one job
+
+Both create endpoints take an \`Idempotency-Key\`, and the operators send one
+derived from the DAG id, the task id, the run id, the map index and the request
+body, with no try number. A worker that submits a job and dies before recording
+its id therefore gets the same job back on its retry rather than a second billed
+one. Pass \`idempotency_key\` yourself, templated, to force a fresh job.
+
+## Cost
+
+- Fetch and Extract: {{cost:per_credit}}
+- Batch and Crawl: {{cost:after_run}}
+- Reading a job, a crawl or their results: {{cost:free}}
+
+## Support
+
+- Documentation: https://docs.zenrows.com
+- Contact: {{contact_email}}
+`;
+
+export default function render({ values, fill }) {
+  const out = {
+    "src/zenrows_provider/__init__.py": versionModule(values.version),
+    "README.md": fill(readme),
+  };
+  // fill() leaves a token it does not know as it is, and the render's
+  // leftover-token sweep would then fail the build. Catching it here names the
+  // file a reader can fix instead.
+  for (const [path, text] of Object.entries(out)) {
+    const leftover = text.match(/\{\{(?![ ]*(?:params|dag_run|var|ti|task_instance|macros)\.)[^}\n]*\}\}/);
+    if (leftover) throw new Error(`${where}: ${path} still has ${leftover[0]}`);
+  }
+  return out;
+}
