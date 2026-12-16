@@ -27,9 +27,12 @@ if TYPE_CHECKING:
 __all__ = ["ZenrowsCrawlOperator"]
 
 KIND = "crawl"
-# Causes the account owns, where a retry hits the same wall. Everything else a
-# crawl can fail on (an unreachable seed, an internal error) can pass next time.
-_FATAL_CRAWL_ERRORS = frozenset({"insufficient_credits", "domain_not_allowed", "subscription_inactive"})
+# The spec enumerates exactly five codes for a failed crawl: seed_unreachable,
+# no_items_found, insufficient_credits, internal_error, domain_not_allowed.
+# These three cannot come out differently on a retry of the same request: the
+# account is out of credits, the domain is not prepared, or the start URL and
+# patterns match nothing. An unreachable seed and an internal error can.
+_FATAL_CRAWL_ERRORS = frozenset({"insufficient_credits", "domain_not_allowed", "no_items_found"})
 
 
 class ZenrowsCrawlOperator(BaseOperator):

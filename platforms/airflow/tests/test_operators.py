@@ -209,6 +209,11 @@ class TestCrawl:
             ("stopped", "user", None, None),
             ("failed", None, "insufficient_credits", ZenrowsJobFatalError),
             ("failed", None, "seed_unreachable", ZenrowsJobError),
+            ("failed", None, "internal_error", ZenrowsJobError),
+            ("failed", None, "domain_not_allowed", ZenrowsJobFatalError),
+            # A crawl that matched nothing matches nothing again; retrying the
+            # same start URL and patterns only spends the task's retry budget.
+            ("failed", None, "no_items_found", ZenrowsJobFatalError),
         ],
     )
     def test_the_verdict(self, status, stop_reason, error_code, expected, zenrows_conn):
