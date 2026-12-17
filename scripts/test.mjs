@@ -180,6 +180,9 @@ test("a vars.yaml that isn't name: value lines fails", fails({ ...piece, "platfo
 // The test operations sit on /stub paths on top of the published spec, so hosts
 // that take their real parameters from it still render.
 const published = await openapi();
+// An operation is the website's own, and so outside the API, by its server, so the
+// /stub-site case below has to carry whatever server shared/vars.yaml names today.
+const websiteServer = parseYaml(readFileSync(join(root, "shared/vars.yaml"), "utf8")).website_server;
 
 // {{api:…}} renders part of an operation from the spec as JSON Schema; {{api-sha256}} the spec's hash.
 const tokenSpecText = JSON.stringify({
@@ -202,7 +205,7 @@ const tokenSpecText = JSON.stringify({
       servers: [{ url: "https://async.example.com/v1" }],
       get: { operationId: "getJob", summary: "Read a job", parameters: [{ name: "job_id", in: "path", required: true, schema: { type: "string", examples: ["J1"] } }] },
     },
-    "/stub-site": { servers: [{ url: "https://zenrows.com" }], get: { operationId: "askSite", summary: "The website's own endpoint" } },
+    "/stub-site": { servers: [{ url: websiteServer }], get: { operationId: "askSite", summary: "The website's own endpoint" } },
     "/stub-jobs": {
       post: {
         operationId: "createJob",
