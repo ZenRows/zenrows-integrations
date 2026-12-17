@@ -1,0 +1,201 @@
+# The Zenrows listing. Its source is platforms/treg/ in github.com/ZenRows/zenrows-integrations.
+# Generated from platforms/treg/scripts/treg.yaml, vars.yaml and the API spec; edit those, not this file.
+provider: zenrows
+source:
+  docs: https://docs.zenrows.com
+  openapi: https://www.zenrows.com/openapi.json
+  curated: "2026-12-17"
+pricing_url: https://www.zenrows.com/pricing
+limits: "Zenrows caps concurrent requests per plan rather than requests a minute. Every response carries Concurrency-Remaining, and a full plan answers 429 AUTH008 with no Retry-After: a slot frees when a request in flight finishes."
+defaults:
+  provenance:
+    source: docs
+    source_url: https://docs.zenrows.com/first-steps/pricing
+    checked: "2026-12-17"
+    confidence: documented
+endpoints:
+  - id: zenrows.web.extract
+    capability: web.extract
+    platform: web
+    domain: extract
+    scope: any_account
+    people_data: true
+    method: GET
+    path: /
+    name: Fetch a page
+    summary: Fetch any public page as HTML, Markdown, plaintext or PDF, with proxies, JavaScript rendering and anti-bot handling applied for you.
+    note: Zenrows returns its own status by default, so a target 404 or 410 arrives as a charged 200 carrying the target's page; set original_status to read the target's code. mode=auto rejects js_render and premium_proxy with 400 REQS004.
+    input:
+      queryParams:
+        url:
+          type: string
+          required: true
+          format: url
+          example: https://www.scrapingcourse.com/ecommerce/
+          note: The URL of the page to retrieve. Only `http` and `https` URLs are accepted.
+        mode:
+          type: string
+          required: false
+          enum:
+            - auto
+          note: Adaptive Stealth Mode. `auto` starts from the cheapest viable configuration and escalates to JavaScript rendering or premium proxies only when the target requires it. You are billed for the configuration that succeeds. It manages `js_render` and `premium_proxy` itself, so setting either alongside it answers 400 `REQS004`; `proxy_country` is allowed.
+        js_render:
+          type: boolean
+          required: false
+          default: false
+          note: Render the page in a headless browser before returning it. Required for content that only exists after JavaScript runs. Not allowed with `mode=auto` (400 `REQS004`).
+        js_instructions:
+          type: string
+          required: false
+          note: JSON array of browser instructions (click, fill, scroll, wait) executed on the page before the content is returned. Requires `js_render=true` or `mode=auto`; without either the request answers 400 `REQS004`.
+        premium_proxy:
+          type: boolean
+          required: false
+          default: false
+          note: Route the request through residential IPs. Required by most protected sites. Not allowed with `mode=auto` (400 `REQS004`).
+        proxy_country:
+          type: string
+          required: false
+          example: us
+          note: Two-letter country code for the exit IP. Requires `premium_proxy=true` or `mode=auto`, which then routes through premium proxies, so the request costs at least 10 credits. Alone, or with only `js_render`, the request answers 400 `REQS004`.
+        response_type:
+          type: string
+          required: false
+          enum:
+            - markdown
+            - plaintext
+            - pdf
+          note: "Convert the page before returning it: Markdown, plaintext or PDF. `pdf` requires `js_render=true`; without it the request answers 400 `REQS004`. Any `response_type` together with `outputs` also answers 400 `REQS004`."
+        wait_for:
+          type: string
+          required: false
+          note: CSS selector to wait for before returning. Requires js_render.
+        wait:
+          type: integer
+          required: false
+          default: 0
+          min: 0
+          note: Milliseconds to wait after load before returning. Requires js_render.
+        block_resources:
+          type: string
+          required: false
+          note: Comma-separated resource types to block (for example `image,media,font`). Blocking is on by default.
+        json_response:
+          type: string
+          required: false
+          note: Return a JSON envelope that also carries the network requests (XHR/fetch) the page made. Requires `js_render=true` or `mode=auto`; without either the request answers 400 `REQS004`.
+        outputs:
+          type: string
+          required: false
+          note: Comma-separated data types to pull out of the retrieved HTML (for example `emails,phone_numbers`). Not allowed with `response_type` (400 `REQS004`); with `screenshot` the request answers 200 with no image and an empty result.
+        session_id:
+          type: integer
+          required: false
+          note: Reuse the same IP across requests for up to 10 minutes. Any integer you choose identifies the session.
+        original_status:
+          type: boolean
+          required: false
+          default: false
+          note: Return the target's own HTTP status code instead of the Zenrows one.
+        allowed_status_codes:
+          type: string
+          required: false
+          note: Comma-separated status codes whose body should be returned instead of raising an error, for example `404,500`.
+    test_request:
+      queryParams:
+        url: https://example.com/
+        js_render: false
+    price:
+      value: "1"
+      currency: credit
+      per: 1
+      unit: call
+      note: "Credits per successful request: 1 credit for a basic request, 5 with JavaScript rendering, 10 with premium proxies and 25 with both, the same on every plan. Every response reports the credits it used in X-Request-Credits, which is what settle reads; a request Zenrows couldn't carry out uses no credits, but Zenrows counts a 404 or 410 from the target as a request it carried out, and charges for it."
+    provenance:
+      source: observed
+      source_url: https://docs.zenrows.com/first-steps/pricing
+      checked: "2026-12-17"
+      confidence: verified
+    settle:
+      reported:
+        header: x-request-credits
+        unit: credit
+    docs_url: https://docs.zenrows.com/api-reference/fetch/fetch-a-page
+  - id: zenrows.web.extract.structured
+    capability: web.extract.structured
+    platform: web
+    domain: extract
+    scope: any_account
+    people_data: true
+    method: GET
+    path: /
+    name: Extract structured data from a page
+    summary: Return the page's own fields as JSON with no selectors to write, or map your own keys to CSS selectors.
+    note: This row requires extract, because the same call without it is an ordinary fetch returning HTML. A domain Extract has not been prepared for answers 403 REQS007, uncharged, naming the domain; it is prepared through a separate endpoint this listing does not carry.
+    input:
+      queryParams:
+        url:
+          type: string
+          required: true
+          format: url
+          example: https://www.scrapingcourse.com/ecommerce/
+          note: The URL of the page to retrieve. Only `http` and `https` URLs are accepted.
+        extract:
+          type: string
+          required: true
+          example: auto
+          enum:
+            - auto
+            - native
+            - standard
+          note: "Return structured JSON extracted from the page with no selectors to write (Extract). Omit it and Extract is off. `auto` and `native` return the website's own field names; `standard` returns a canonical schema shared by every website in a vertical (real estate only for now). Extract works on any prepared domain, with any active API key (prepare a new one with `POST /extract/prepared-domains`), and is currently free on top of the Fetch cost. A domain, or a kind of page on it, that is not prepared yet answers 403 `REQS007`: see `requestExtractDomain`."
+        extract_fields:
+          type: string
+          required: false
+          example: products.name,products.price
+          note: Comma-separated list of the fields `extract` should return, dot-notated for fields inside a group (for example `products.name,products.price`). Omit it to receive every field.
+        css_extractor:
+          type: string
+          required: false
+          example: '{"title":"h1","price":".price"}'
+          note: JSON object mapping output keys to CSS selectors, applied to the retrieved page.
+        mode:
+          type: string
+          required: false
+          enum:
+            - auto
+          note: Adaptive Stealth Mode. `auto` starts from the cheapest viable configuration and escalates to JavaScript rendering or premium proxies only when the target requires it. You are billed for the configuration that succeeds. It manages `js_render` and `premium_proxy` itself, so setting either alongside it answers 400 `REQS004`; `proxy_country` is allowed.
+        js_render:
+          type: boolean
+          required: false
+          default: false
+          note: Render the page in a headless browser before returning it. Required for content that only exists after JavaScript runs. Not allowed with `mode=auto` (400 `REQS004`).
+        premium_proxy:
+          type: boolean
+          required: false
+          default: false
+          note: Route the request through residential IPs. Required by most protected sites. Not allowed with `mode=auto` (400 `REQS004`).
+        proxy_country:
+          type: string
+          required: false
+          example: us
+          note: Two-letter country code for the exit IP. Requires `premium_proxy=true` or `mode=auto`, which then routes through premium proxies, so the request costs at least 10 credits. Alone, or with only `js_render`, the request answers 400 `REQS004`.
+    test_request:
+      queryParams:
+        url: https://www.scrapingcourse.com/ecommerce/
+        extract: auto
+    price:
+      value: "1"
+      currency: credit
+      per: 1
+      unit: call
+      note: "Extract adds no credits on top of the request it runs, so a call costs what its Fetch request costs: 1 credit for a basic request, 5 with JavaScript rendering, 10 with premium proxies and 25 with both, the same on every plan. Every response reports the credits it used in X-Request-Credits, which is what settle reads; a request Zenrows couldn't carry out uses no credits."
+    settle:
+      reported:
+        header: x-request-credits
+        unit: credit
+    miss:
+      status:
+        - 422
+      means: "Zenrows reached the page and returned no fields: no_data_extracted on a page kind with nothing to extract, blocked_document on a challenge or error page. Neither is charged."
+    docs_url: https://docs.zenrows.com/extract/introduction

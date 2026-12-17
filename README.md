@@ -19,6 +19,7 @@ Each host's guide covers installing the plugin and signing in to Zenrows. You si
 | Monid | [platforms/monid/README.md](platforms/monid/README.md) |
 | o11.ai | [platforms/o11/README.md](platforms/o11/README.md) |
 | OpenClaw | [dist/openclaw/README.md](dist/openclaw/README.md) |
+| treg | [platforms/treg/README.md](platforms/treg/README.md) |
 | Zapier | [platforms/zapier/README.md](platforms/zapier/README.md) |
 <!-- hosts:end -->
 

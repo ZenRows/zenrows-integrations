@@ -1,0 +1,13 @@
+# A code host whose output is the Zenrows listing for treg (github.com/superdesigndev/treg),
+# an agent-tool catalog. dist/treg/ holds the files as they sit in that repo, so a human can
+# copy them into a pull request there (see README.md).
+kind: code
+host: "treg"
+host_full: "treg"
+# When the prices and the pages they cite were last checked.
+checked: "2026-12-17"
+# The agent pay-as-you-go rate in USD per credit, for the fx.yaml line treg needs
+# ($0.50 per 1,000 credits, docs.zenrows.com/first-steps/agentic-payments). The same
+# fact is credit_price_micros: 500 in platforms/o11/vars.yaml and the credit-price
+# snippet in shared/text/; keep all three in step.
+credit_price_usd: "0.0005"

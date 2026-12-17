@@ -1,0 +1,115 @@
+# The Zenrows listing. Its source is platforms/treg/ in github.com/ZenRows/zenrows-integrations.
+# The catalog's fixed parts. render.mjs (next to this file) fills the placeholders,
+# replaces each endpoint's input.queryParams with the parameters of the shared endpoint
+# named there (shared/endpoints.yaml), applies rowParameters at the end of this file, and
+# writes dist/treg/src/treg/catalog/zenrows.yaml.
+provider: zenrows
+source:
+  docs: https://docs.zenrows.com
+  openapi: {{openapi_url}}
+  curated: "{{checked}}"
+pricing_url: https://www.zenrows.com/pricing
+limits: >-
+  Zenrows caps concurrent requests per plan rather than requests a minute. Every response
+  carries Concurrency-Remaining, and a full plan answers 429 AUTH008 with no Retry-After:
+  a slot frees when a request in flight finishes.
+defaults:
+  provenance:
+    source: docs
+    source_url: https://docs.zenrows.com/first-steps/pricing
+    checked: "{{checked}}"
+    confidence: documented
+endpoints:
+  - id: zenrows.web.extract
+    capability: web.extract
+    platform: web
+    domain: extract
+    scope: any_account
+    people_data: true
+    method: GET
+    path: /
+    name: Fetch a page
+    summary: >-
+      Fetch any public page as HTML, Markdown, plaintext or PDF, with proxies, JavaScript
+      rendering and anti-bot handling applied for you.
+    note: >-
+      Zenrows returns its own status by default, so a target 404 or 410 arrives as a charged
+      200 carrying the target's page; set original_status to read the target's code.
+      mode=auto rejects js_render and premium_proxy with 400 REQS004.
+    input:
+      # render.mjs replaces this with the shared fetch endpoint's parameters.
+      queryParams: fetch
+    test_request:
+      queryParams:
+        url: https://example.com/
+        js_render: false
+    price:
+      value: "1"
+      currency: credit
+      per: 1
+      unit: call
+      note: >-
+        Credits per successful request: {{< credit-weights}}. Every response reports the
+        credits it used in X-Request-Credits, which is what settle reads;
+        {{< failed-not-billed}}, but {{< target-gone-billed}}.
+    provenance:
+      source: observed
+      source_url: https://docs.zenrows.com/first-steps/pricing
+      checked: "{{checked}}"
+      confidence: verified
+    settle:
+      reported:
+        header: x-request-credits
+        unit: credit
+    docs_url: https://docs.zenrows.com/api-reference/fetch/fetch-a-page
+  - id: zenrows.web.extract.structured
+    capability: web.extract.structured
+    platform: web
+    domain: extract
+    scope: any_account
+    people_data: true
+    method: GET
+    path: /
+    name: Extract structured data from a page
+    summary: >-
+      Return the page's own fields as JSON with no selectors to write, or map your own keys
+      to CSS selectors.
+    note: >-
+      This row requires extract, because the same call without it is an ordinary fetch
+      returning HTML. A domain Extract has not been prepared for answers 403 REQS007,
+      uncharged, naming the domain; it is prepared through a separate endpoint this listing
+      does not carry.
+    input:
+      # render.mjs replaces this with the shared extract endpoint's parameters.
+      queryParams: extract
+    test_request:
+      queryParams:
+        url: https://www.scrapingcourse.com/ecommerce/
+        extract: auto
+    price:
+      value: "1"
+      currency: credit
+      per: 1
+      unit: call
+      note: >-
+        {{< extract-no-credits}}, so a call costs what its Fetch request costs:
+        {{< credit-weights}}. Every response reports the credits it used in
+        X-Request-Credits, which is what settle reads; {{< failed-not-billed}}.
+    settle:
+      reported:
+        header: x-request-credits
+        unit: credit
+    miss:
+      status: [422]
+      means: >-
+        Zenrows reached the page and returned no fields: no_data_extracted on a page kind with
+        nothing to extract, blocked_document on a challenge or error page. Neither is charged.
+    docs_url: https://docs.zenrows.com/extract/introduction
+
+# Not part of the catalog. The parameter values a row fixes, over what the API spec
+# declares, the way firecrawl's scrape row pins parsers. The spec takes extract as an
+# optional parameter of one Fetch operation, but this row is the Extract tool, so the
+# row requires it; without it the call answers HTML, not JSON.
+rowParameters:
+  zenrows.web.extract.structured:
+    extract: {required: true, example: auto}
