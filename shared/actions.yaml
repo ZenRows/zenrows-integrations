@@ -24,6 +24,8 @@ action_props:
   task_id: "The task's ID, from {{tool:get_batch_results}} (task_id)."
   crawl_id: "The crawl's ID, as {{tool:start_crawl}} returned it (crawl_id)."
 actions:
+  fetch:
+    description: "Get a page's content whole, as HTML, Markdown, plaintext or a PDF. To get named fields as JSON instead, use {{tool:extract}}."
   extract:
     name: "Extract Structured Data"
     description: "Get a page's data as JSON without writing selectors, or map your own fields to CSS selectors."
