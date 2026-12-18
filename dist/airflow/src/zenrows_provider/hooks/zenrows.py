@@ -237,7 +237,7 @@ class ZenrowsHook(BaseHook):
         settings = self.get_conn()
         request = JobRequest("GET", "api", "/", _query({**(params or {}), "url": url}))
         with self._client(settings) as client:
-            return _page_response(self._send(client, settings, request, retry=False, accept_any=True))
+            return _page_response(self._send(client, settings, request, retry=False))
 
     def get_batch_task_content(self, job_id: str, task_id: str) -> PageResponse:
         """The scraped body of one task of a batch job's latest run."""
@@ -259,7 +259,7 @@ class ZenrowsHook(BaseHook):
     def _content(self, request: JobRequest) -> PageResponse:
         settings = self.get_conn()
         with self._client(settings) as client:
-            return _page_response(self._send(client, settings, request, retry=True, accept_any=True))
+            return _page_response(self._send(client, settings, request, retry=True))
 
     # --- jobs -----------------------------------------------------------
 
@@ -451,7 +451,6 @@ class ZenrowsHook(BaseHook):
         retry: bool,
         json_body: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
-        accept_any: bool = False,
     ) -> httpx.Response:
         url = _url(settings, request)
         for attempt in range(_ATTEMPTS):
