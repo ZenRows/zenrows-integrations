@@ -30,7 +30,7 @@ const readmeTemplate = join(root, "shared", "README.md");
 // which ships as written. scripts/test.mjs lists both sides.
 export const leftoverToken = /\{\{\s*(?:[<>]\??\s*[a-z0-9_.-]+|(?:skill|text)\s*:\s*[a-z0-9_.-]+|[a-z_][a-z0-9_-]*)\s*\}\}/i;
 // {{vars}} are filled in files with these extensions; others are copied as bytes.
-export const textFile = /\.(json|mdx?|mdc|ya?ml|txt|toml|[cm]?[jt]s)$/;
+export const textFile = /\.(json|mdx?|mdc|ya?ml|txt|toml|py|[cm]?[jt]s)$/;
 
 // Errors here are for whoever edited a skill or platform file: print the
 // message, not a stack trace.

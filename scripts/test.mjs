@@ -102,7 +102,32 @@ test("every form of this tool's tokens is caught", () => {
     fails({ ...piece, "platforms/piece/src/view.tsx": `export const a = ${token};\n` }, `src/view.tsx still has an unrendered ${token}`)();
   }
 });
-test("a {{…}} in a file type the render doesn't fill fails", fails({ ...piece, "platforms/piece/setup.py": "name = \"{{host_full}}\"\n" }, "setup.py still has an unrendered {{host_full}}"));
+test("a {{…}} in a file type the render doesn't fill fails", fails({ ...piece, "platforms/piece/setup.cfg": "name = {{host_full}}\n" }, "setup.cfg still has an unrendered {{host_full}}"));
+test("a Python file is filled", () => {
+  const r = run({ ...piece, "platforms/piece/src/client.py": "HOST = \"{{host_full}}\"\n" }, {}, ["dist/piece/src/client.py"]);
+  assert.ok(r.ok, r.out);
+  assert.equal(r.dist("dist/piece/src/client.py"), "HOST = \"Piece\"\n");
+});
+// Airflow DAGs are Python and Jinja is Airflow's own templating, so the forms a
+// DAG writes have to reach the published file untouched.
+test("Jinja in a Python file ships as written", () => {
+  const dag = [
+    'url = "{{ params.url }}"',
+    'urls = "{{ params.urls | tojson }}"',
+    "rows = \"{{ ti.xcom_pull(task_ids='crawl')['results'] | tojson }}\"",
+    "",
+  ].join("\n");
+  const r = run({ ...piece, "platforms/piece/dags/example.py": dag }, {}, ["dist/piece/dags/example.py"]);
+  assert.ok(r.ok, r.out);
+  assert.equal(r.dist("dist/piece/dags/example.py"), dag);
+});
+// A bare macro collides with this tool's own {{name}} syntax. It used to ship
+// into dist/ and be caught by the leftover sweep; now fill() stops it in the
+// source file, which is the file somebody has to edit.
+test("a bare Jinja macro in a Python file fails at the source file", fails(
+  { ...piece, "platforms/piece/dags/example.py": 'date = "{{ ds }}"\n' },
+  "platforms/piece/dags/example.py: unknown variable {{ ds }}",
+));
 test("an MDX page is filled", () => {
   const r = run({ ...piece, "platforms/piece/docs/page.mdx": "# {{host_full}}\n\n<Table content={[{ name: 'x' }]} />\n" }, {}, ["dist/piece/docs/page.mdx"]);
   assert.ok(r.ok, r.out);
@@ -885,6 +910,12 @@ test("a snippet with a {{…}} fails", fails(snippet("Ask {{host}} to sign in.\n
 test("a snippet named only in a vars.yaml comment isn't a use", warns({ ...piece, "shared/text/cost.md": "A request costs 5 credits.\n", "platforms/piece/vars.yaml": "host_full: Piece\nkind: code\n# shared text goes in as {{< cost}}\n" }, "isn't used by any skill or host"));
 test("a snippet on two lines fails", fails(snippet("One fact.\nAnother fact.\n"), "has more than one line"));
 test("a snippet named only in a code host README isn't a use", warns({ ...piece, "shared/text/cost.md": "A request costs 5 credits.\n", "platforms/piece/README.md": "# Piece\n\nUses `{{< cost}}`.\n" }, "isn't used by any skill or host"));
+// Python is exempt: dify-datasource imports ZenRowsCrawlClient, a name from the
+// third-party zenrows package that this repo does not own.
+test('"ZenRows" in a Python file passes, and still fails everywhere else', () => {
+  passes({ ...piece, "platforms/piece/src/client.py": "from zenrows import ZenRowsCrawlClient\n" })();
+  fails({ ...piece, "platforms/piece/src/index.ts": "export const c = \"ZenRowsCrawlClient\";\n" }, 'platforms/piece/src/index.ts writes "ZenRows"')();
+});
 test('"ZenRows" in a host fails; the GitHub org and the client header pass', () => {
   fails({ ...piece, "platforms/piece/src/index.ts": "export const name = \"ZenRows\";\n" }, 'platforms/piece/src/index.ts writes "ZenRows"; write Zenrows')();
   fails({ ...piece, "platforms/piece/README.md": "# Piece for ZenRows\n" }, 'platforms/piece/README.md writes "ZenRows"')();
