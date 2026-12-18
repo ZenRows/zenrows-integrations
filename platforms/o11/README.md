@@ -6,7 +6,7 @@ It's a code host, and the listing is generated. Edit these, never `dist/o11/`:
 
 | File | What's in it |
 |---|---|
-| `scripts/o11.yaml` | the listing's fixed parts, as YAML: provider, base URL and key, coverage, and the three price blocks (`per_credit`, `unresolved`, `free`) with their text |
+| `scripts/o11.yaml` | the listing's fixed parts, as YAML: provider, base URL and key, coverage, the parameter every per-credit call sends (`creditsParam`), and the three price blocks (`per_credit`, `unresolved`, `free`) with their text |
 | `shared/billing.yaml` | which endpoints we offer (to every host, not only o11) and how each is billed; every other API operation is under `not_offered`, which the listing's `coverage.excluded` comes from |
 | `scripts/render.mjs` | adds one endpoint per offered API endpoint, with every field from the spec (id, name, description, base URL, key, parameters, example), and the price block for its billing kind |
 
@@ -14,7 +14,7 @@ It's a code host, and the listing is generated. Edit these, never `dist/o11/`:
 
 ## What's listed
 
-Fetch, Extract (and its domain preparation), Batch and Crawl. Fetch and Extract are priced per credit used, read from the `X-Request-Credits` response header, at the public pay-as-you-go rate cited with the [pricing page](https://docs.zenrows.com/first-steps/pricing). Starting a Batch job or a crawl is `unresolved`: they're billed after they run, so o11's team settles their price in review. Reading and managing what was created is free. What we left out, with the reason, is under `coverage.excluded`.
+Fetch, Extract (and its domain preparation), Batch and Crawl. Fetch and Extract are priced per credit used, at the agent pay-as-you-go rate on [Agentic Payments](https://docs.zenrows.com/first-steps/agentic-payments#pricing). o11 can only charge from a field in a JSON response, not from a header, so every Fetch and Extract call on o11 sends `include=credits` (`creditsParam` in `scripts/o11.yaml`, a required parameter whose only value is its default). The API then answers `{"content": ..., "encoding": ..., "credits": N}`, and the meter reads `credits`, the same number Zenrows bills. Starting a Batch job or a crawl is `unresolved`: they're billed after they run, so o11's team settles their price in review. Reading and managing what was created is free. What we left out, with the reason, is under `coverage.excluded`.
 
 **Before submitting, GTM confirms the prices.** Tech owns the rest.
 
