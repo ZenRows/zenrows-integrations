@@ -161,6 +161,30 @@ class TestBatch:
             with pytest.raises(expected):
                 operator._verdict(run)
 
+    def test_a_failed_run_reports_the_cause_the_api_gave(self, zenrows_conn):
+        """A run that fails as a whole puts its cause in latest_run.failure_reason
+        and failure_detail. stats.failure_reasons is the per-task rollup and is
+        empty here, so reading only that said "no reason reported"."""
+        run = BatchRun.from_payload(
+            {
+                "job_id": JOB,
+                "latest_run": {
+                    "run_id": "r",
+                    "status": "failed",
+                    "failure_reason": "insufficient_credits",
+                    "failure_detail": "Subscription has no credit available.",
+                    "stats": {"total": 3, "completed": 0},
+                },
+            }
+        )
+        operator = ZenrowsBatchOperator(
+            task_id="t", urls=["https://a.example/"], zenrows_conn_id=zenrows_conn
+        )
+        with pytest.raises(ZenrowsJobFatalError) as failure:
+            operator._verdict(run)
+        assert "insufficient_credits" in str(failure.value)
+        assert "Subscription has no credit available." in str(failure.value)
+
     def test_a_long_result_set_is_capped_and_says_so(self, zenrows_conn):
         operator = ZenrowsBatchOperator(
             task_id="t", urls=["https://a.example/"], zenrows_conn_id=zenrows_conn, max_results=2

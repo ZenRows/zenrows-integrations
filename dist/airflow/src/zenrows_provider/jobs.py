@@ -13,6 +13,11 @@ the run's progress is at ``latest_run.status``. ``BatchRun`` is built only from
 ``latest_run``, so no caller can poll the wrong one.
 
 The create response names a batch job ``job_id``, not ``id``.
+
+A run that fails as a whole says why in ``latest_run.failure_reason`` and
+``failure_detail``. ``stats.failure_reasons`` is a different field: the rollup of
+how the individual tasks failed, which is empty on a run that failed before its
+tasks did.
 """
 
 from __future__ import annotations
@@ -73,6 +78,11 @@ class BatchRun:
     failed: int
     failure_reasons: Mapping[str, int]
     credits: float | None
+    # Why the run failed as a whole, which is not why its tasks did. An
+    # extensible enum: insufficient_credits, subscription_inactive and
+    # api_key_cap_reached today, and the spec tells clients to accept more.
+    failure_reason: str | None = None
+    failure_detail: str | None = None
 
     # An allow-list, because BatchRunStatus is an extensible enum and the spec
     # tells clients to accept values they do not know. An unknown status is
@@ -95,6 +105,8 @@ class BatchRun:
             failed=_int(stats.get("failed")),
             failure_reasons={str(k): _int(v) for k, v in (stats.get("failure_reasons") or {}).items()},
             credits=float(credits) if isinstance(credits, (int, float)) else None,
+            failure_reason=str(run["failure_reason"]) if run.get("failure_reason") else None,
+            failure_detail=str(run["failure_detail"]) if run.get("failure_detail") else None,
         )
 
     @property

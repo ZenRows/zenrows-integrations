@@ -203,8 +203,12 @@ class ZenrowsBatchOperator(BaseOperator):
                 f"{run.total - run.completed} of {run.total} tasks were left unattempted."
             )
         if run.status == "failed":
+            # The account-level cause, not the per-task rollup: all three values
+            # the API uses here (no credits, an inactive subscription, a key at
+            # its cap) outlast a retry, which is why this is fatal.
             raise ZenrowsJobFatalError(
-                f"Batch job {run.job_id} failed: {run.failure_reasons or 'no reason reported'}."
+                f"Batch job {run.job_id} failed: {run.failure_reason or 'no reason reported'}"
+                f"{f' ({run.failure_detail})' if run.failure_detail else ''}."
             )
         if run.successful == 0:
             raise ZenrowsJobError(
