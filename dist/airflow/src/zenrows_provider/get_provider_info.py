@@ -33,7 +33,7 @@ BATCH_HOST, _ = _server_parts("https://async.api.zenrows.com/v1")
 # shared/vars.yaml holds that wait in milliseconds; the form asks for seconds.
 DEFAULT_TIMEOUT_SECONDS = 180000 // 1000
 # The fact behind that default, shared with every other Zenrows client.
-REQUEST_TIMEOUT = "a request can take up to 3 minutes, so wait at least 180 seconds for it, and a request cut short on the client side still runs and can still be charged"
+REQUEST_TIMEOUT_FACT = "a request can take up to 3 minutes, so wait at least 180 seconds for it, and a request cut short on the client side still runs and can still be charged"
 
 
 def get_provider_info() -> dict[str, Any]:
@@ -70,7 +70,7 @@ def get_provider_info() -> dict[str, Any]:
                     "timeout": {
                         "label": "Timeout (s)",
                         "description": f"How long one HTTP request may take. Leave blank for "
-                        f"{DEFAULT_TIMEOUT_SECONDS}: {REQUEST_TIMEOUT}.",
+                        f"{DEFAULT_TIMEOUT_SECONDS}: {REQUEST_TIMEOUT_FACT}.",
                         "schema": {"type": ["integer", "null"], "default": DEFAULT_TIMEOUT_SECONDS},
                     },
                 },

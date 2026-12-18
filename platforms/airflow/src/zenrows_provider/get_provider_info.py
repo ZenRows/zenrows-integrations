@@ -33,7 +33,7 @@ BATCH_HOST, _ = _server_parts({{api:POST /jobs server}})
 # shared/vars.yaml holds that wait in milliseconds; the form asks for seconds.
 DEFAULT_TIMEOUT_SECONDS = {{request_timeout_ms}} // 1000
 # The fact behind that default, shared with every other Zenrows client.
-REQUEST_TIMEOUT = {{text:request-timeout}}
+REQUEST_TIMEOUT_FACT = {{text:request-timeout}}
 
 
 def get_provider_info() -> dict[str, Any]:
@@ -70,7 +70,7 @@ def get_provider_info() -> dict[str, Any]:
                     "timeout": {
                         "label": "Timeout (s)",
                         "description": f"How long one HTTP request may take. Leave blank for "
-                        f"{DEFAULT_TIMEOUT_SECONDS}: {REQUEST_TIMEOUT}.",
+                        f"{DEFAULT_TIMEOUT_SECONDS}: {REQUEST_TIMEOUT_FACT}.",
                         "schema": {"type": ["integer", "null"], "default": DEFAULT_TIMEOUT_SECONDS},
                     },
                 },
