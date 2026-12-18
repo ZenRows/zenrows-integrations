@@ -1,12 +1,11 @@
 """The one thing in this package that talks to Zenrows.
 
 Everything that knows about HTTP lives here: the two base URLs the spec gives,
-header auth,
-the retry policy, cursor pagination and the poll-to-terminal loop. Everything
-that names a product's own status field or result row lives in ``jobs.py`` or in
-that product's operator. A reviewer can tell the two apart with one question: if
-a line mentions httpx, a cursor, a status code or a delay, it belongs here, and
-a second copy of it is a bug.
+header auth, the retry policy, cursor pagination and the poll-to-terminal loop.
+Everything that names a product's own status field or result row lives in
+``jobs.py`` or in that product's operator. A reviewer can tell the two apart
+with one question: if a line mentions httpx, a cursor, a status code or a
+delay, it belongs here, and a second copy of it is a bug.
 
 The job methods take the product as a string, never a class, because that string
 is also what the trigger serializes.
@@ -39,7 +38,7 @@ from zenrows_provider.exceptions import (
 )
 from zenrows_provider.jobs import BATCH, JobRequest, JobSnapshot, kind_for
 
-__all__ = ["RETRY_ATTEMPTS", "PageResponse", "ZenrowsHook", "poll_delays", "slowest_call"]
+__all__ = ["PageResponse", "RETRY_ATTEMPTS", "ZenrowsHook", "poll_delays", "slowest_call"]
 
 
 def _server_parts(server: str) -> tuple[str, str]:
@@ -58,7 +57,8 @@ def _server_parts(server: str) -> tuple[str, str]:
 # the other. Both come from the spec.
 DEFAULT_API_URL, API_PREFIX = _server_parts({{api:GET / server}})
 DEFAULT_BATCH_URL, BATCH_PREFIX = _server_parts({{api:POST /jobs server}})
-# The wait shared/vars.yaml asks every client for, in seconds.
+# The wait every Zenrows client gives one request, which shared/vars.yaml holds
+# in milliseconds and httpx takes in seconds.
 DEFAULT_TIMEOUT = {{request_timeout_ms}} / 1000
 # The id the gateway counts this host's traffic under. It must match the folder
 # name of this host in the integrations repository.
@@ -185,7 +185,7 @@ def _retry_after(response: httpx.Response | None) -> float | None:
 def _delay(attempt: int, response: httpx.Response | None) -> float:
     after = _retry_after(response)
     if after is not None:
-        return min(after, 60.0)
+        return min(after, MAX_RETRY_WAIT)
     return min(2.0**attempt, 30.0) + random.uniform(0.0, 1.0)
 
 

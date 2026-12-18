@@ -30,6 +30,7 @@ def _server_parts(server: str) -> tuple[str, str]:
 
 API_HOST, API_PREFIX = _server_parts("https://api.zenrows.com/v1")
 BATCH_HOST, _ = _server_parts("https://async.api.zenrows.com/v1")
+# shared/vars.yaml holds that wait in milliseconds; the form asks for seconds.
 DEFAULT_TIMEOUT_SECONDS = 180000 // 1000
 # The fact behind that default, shared with every other Zenrows client.
 REQUEST_TIMEOUT = "a request can take up to 3 minutes, so wait at least 180 seconds for it, and a request cut short on the client side still runs and can still be charged"

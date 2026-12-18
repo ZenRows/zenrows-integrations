@@ -30,6 +30,7 @@ def _server_parts(server: str) -> tuple[str, str]:
 
 API_HOST, API_PREFIX = _server_parts({{api:GET / server}})
 BATCH_HOST, _ = _server_parts({{api:POST /jobs server}})
+# shared/vars.yaml holds that wait in milliseconds; the form asks for seconds.
 DEFAULT_TIMEOUT_SECONDS = {{request_timeout_ms}} // 1000
 # The fact behind that default, shared with every other Zenrows client.
 REQUEST_TIMEOUT = {{text:request-timeout}}
