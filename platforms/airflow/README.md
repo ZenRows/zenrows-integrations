@@ -38,10 +38,12 @@ both job products.
 
 Written twice on purpose, in `jobs.py` and in the operators: the status
 vocabularies, what counts as terminal, what `stopped` means, the request body,
-the verdict and the XCom shape. Those really do differ. A crawl that stops is a
-success and a batch run that stops is a failure, and no shared base class can
-state both without the reader learning the base and the override to find out why
-a task failed.
+the verdict and the XCom shape. Those really do differ. A crawl that reached a
+cap ends `completed` with the cap in `stop_reason`, while a batch run that
+exhausted its tasks ends `completed` whether or not any task succeeded, so the
+same word means a success in one and needs the per-task counts in the other. No
+shared base class states both without the reader learning the base and the
+override to find out why a task failed.
 
 So a reviewer has one question per line. Does it name `httpx`, a cursor, a status
 code or a delay? It belongs in the hook, and a second copy is a bug. Does it name

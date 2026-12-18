@@ -145,8 +145,9 @@ crawl = ZenrowsCrawlOperator(
 
 It returns \`{"crawl_id", "status", "stop_reason", "pages_fetched",
 "pages_failed", "items_found", "results", "results_truncated"}\`. A crawl that
-stops because it reached \`max_items\` or \`max_pages\` is a success: the reason is
-in \`stop_reason\`, not in an exception.
+reached \`max_items\` or \`max_pages\` ends \`completed\` with the cap in
+\`stop_reason\`, which is a success. A crawl someone stopped ends \`stopped\` with
+part of the answer, and that fails the task.
 
 ## Waiting without holding a worker
 

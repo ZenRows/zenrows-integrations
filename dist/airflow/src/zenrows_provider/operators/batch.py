@@ -194,8 +194,9 @@ class ZenrowsBatchOperator(BaseOperator):
         }
 
     def _verdict(self, run: BatchRun) -> None:
-        """What a batch run's end state means. Crawl's answer differs: there,
-        ``stopped`` is a success."""
+        """What a batch run's end state means. Crawl's vocabulary differs: there a
+        cap ends the job ``completed`` with the cap in ``stop_reason``, where a
+        run that hit no task is ``completed`` with every task failed."""
         if run.status in {"stopped", "deleted"}:
             raise ZenrowsJobFatalError(
                 f"Batch job {run.job_id} was {run.status} before it finished; "

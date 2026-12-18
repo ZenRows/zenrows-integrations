@@ -226,7 +226,9 @@ class TestCrawl:
             ("completed", None, None, None),
             ("completed", "max_items", None, None),
             ("completed", "max_pages", None, None),
-            ("stopped", "user", None, None),
+            # Only a person or this operator stops a crawl, so its results are a
+            # prefix of what was asked for, not the answer.
+            ("stopped", "user", None, ZenrowsJobFatalError),
             ("failed", None, "insufficient_credits", ZenrowsJobFatalError),
             ("failed", None, "seed_unreachable", ZenrowsJobError),
             ("failed", None, "internal_error", ZenrowsJobError),

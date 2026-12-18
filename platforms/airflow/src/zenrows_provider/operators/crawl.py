@@ -38,10 +38,12 @@ _FATAL_CRAWL_ERRORS = frozenset({"insufficient_credits", "domain_not_allowed", "
 class ZenrowsCrawlOperator(BaseOperator):
     """Start a crawl, wait for it to end, and return the URLs it kept.
 
-    A crawl that stops because it reached ``max_items`` or ``max_pages`` is a
-    success. The cap is what you asked for, and the reason is reported in
-    ``stop_reason`` rather than raised. This is where Crawl and Batch part ways:
-    a batch run that stops has been interrupted and is a failure.
+    A crawl that reached ``max_items`` or ``max_pages`` ends ``completed`` with
+    the cap in ``stop_reason``, and that is a success: the cap is what you asked
+    for. ``stopped`` is the other thing entirely. Only a person or this operator
+    stops a crawl, through ``on_kill`` or the ``job_timeout`` path, so a stopped
+    crawl holds a prefix of the answer and fails the task, as a stopped batch
+    run does.
 
     :param url: the page the crawl starts from. It stays on that domain and its
         subdomains. Templated.
@@ -200,10 +202,13 @@ class ZenrowsCrawlOperator(BaseOperator):
                 raise ZenrowsJobFatalError(message)
             raise ZenrowsJobError(message)
         if crawl.status == "stopped":
-            self.log.warning(
-                "Crawl %s was stopped (%s); its results up to that point are complete.",
-                crawl.crawl_id,
-                crawl.stop_reason or "no reason reported",
+            # Fatal rather than retryable: the crawl ran, it was billed, and the
+            # same request would start a second one. Its id is in XCom, so the
+            # partial results stay readable through ZenrowsHook.iter_results.
+            raise ZenrowsJobFatalError(
+                f"Crawl {crawl.crawl_id} was stopped "
+                f"({crawl.stop_reason or 'no reason reported'}) before it finished; it kept "
+                f"{crawl.items_found} items from {crawl.pages_fetched} pages."
             )
-        elif crawl.stop_reason:
+        if crawl.stop_reason:
             self.log.info("Crawl %s ended on %s, as asked.", crawl.crawl_id, crawl.stop_reason)
