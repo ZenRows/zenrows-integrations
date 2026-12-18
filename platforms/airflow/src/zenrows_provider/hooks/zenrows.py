@@ -1,6 +1,7 @@
 """The one thing in this package that talks to Zenrows.
 
-Everything that knows about HTTP lives here: the two base URLs, header auth,
+Everything that knows about HTTP lives here: the two base URLs the spec gives,
+header auth,
 the retry policy, cursor pagination and the poll-to-terminal loop. Everything
 that names a product's own status field or result row lives in ``jobs.py`` or in
 that product's operator. A reviewer can tell the two apart with one question: if
@@ -20,7 +21,7 @@ import json
 import random
 import time
 from collections.abc import Iterator, Mapping
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,10 +41,25 @@ from zenrows_provider.jobs import BATCH, JobRequest, JobSnapshot, kind_for
 
 __all__ = ["RETRY_ATTEMPTS", "PageResponse", "ZenrowsHook", "poll_delays", "slowest_call"]
 
-DEFAULT_API_URL = "https://api.zenrows.com"
-DEFAULT_BATCH_URL = "https://async.api.zenrows.com"
-DEFAULT_TIMEOUT = 180.0
-API_PREFIX = "/v1"
+
+def _server_parts(server: str) -> tuple[str, str]:
+    """A server URL from the API spec, split the way a connection holds it.
+
+    The connection form asks for a host and nothing else, so the version prefix
+    travels separately and ``_url`` puts the two back together. Splitting here
+    rather than writing "/v1" out means a version bump in the spec reaches this
+    package through the render.
+    """
+    split = urlsplit(server)
+    return f"{split.scheme}://{split.netloc}", split.path.rstrip("/")
+
+
+# Fetch, Extract and every Crawl call go to one host; every Batch call goes to
+# the other. Both come from the spec.
+DEFAULT_API_URL, API_PREFIX = _server_parts({{api:GET / server}})
+DEFAULT_BATCH_URL, BATCH_PREFIX = _server_parts({{api:POST /jobs server}})
+# The wait shared/vars.yaml asks every client for, in seconds.
+DEFAULT_TIMEOUT = {{request_timeout_ms}} / 1000
 # The id the gateway counts this host's traffic under. It must match the folder
 # name of this host in the integrations repository.
 CLIENT_ID = "airflow"
@@ -555,8 +571,9 @@ class ZenrowsHook(BaseHook):
 
 
 def _url(settings: _Settings, request: JobRequest) -> str:
-    root = settings.batch_url if request.base == BATCH else settings.api_url
-    return f"{root}{API_PREFIX}{request.path}"
+    if request.base == BATCH:
+        return f"{settings.batch_url}{BATCH_PREFIX}{request.path}"
+    return f"{settings.api_url}{API_PREFIX}{request.path}"
 
 
 def _parse_settings(conn: Any) -> _Settings:

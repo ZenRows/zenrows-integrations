@@ -15,6 +15,26 @@ from __future__ import annotations
 from typing import Any
 
 
+def _server_parts(server: str) -> tuple[str, str]:
+    """A server URL from the API spec, split the way a connection holds it: the
+    host on its own, and the version prefix the hook adds back.
+
+    The hook has the same four lines. They are not shared because this module
+    imports nothing at all, not even from this package: provider discovery runs
+    it in every Airflow process, so whatever it imports is imported everywhere.
+    """
+    scheme, _, rest = server.partition("://")
+    host, _, path = rest.partition("/")
+    return f"{scheme}://{host}", f"/{path}".rstrip("/")
+
+
+API_HOST, API_PREFIX = _server_parts({{api:GET / server}})
+BATCH_HOST, _ = _server_parts({{api:POST /jobs server}})
+DEFAULT_TIMEOUT_SECONDS = {{request_timeout_ms}} // 1000
+# The fact behind that default, shared with every other Zenrows client.
+REQUEST_TIMEOUT = {{text:request-timeout}}
+
+
 def get_provider_info() -> dict[str, Any]:
     return {
         "package-name": "airflow-provider-zenrows",
@@ -33,7 +53,7 @@ def get_provider_info() -> dict[str, Any]:
                 "ui-field-behaviour": {
                     "hidden-fields": ["login", "port", "schema", "extra"],
                     "relabeling": {"password": "API Key", "host": "API URL"},
-                    "placeholders": {"host": "https://api.zenrows.com"},
+                    "placeholders": {"host": API_HOST},
                 },
                 "conn-fields": {
                     # A placeholder on a custom field never surfaces: the manager
@@ -42,15 +62,15 @@ def get_provider_info() -> dict[str, Any]:
                     # default.
                     "batch_host": {
                         "label": "Batch API URL",
-                        "description": "Batch runs on its own host. Leave blank for "
-                        "https://async.api.zenrows.com. The path /v1 is added for you.",
+                        "description": f"Batch runs on its own host. Leave blank for "
+                        f"{BATCH_HOST}. The path {API_PREFIX} is added for you.",
                         "schema": {"type": ["string", "null"]},
                     },
                     "timeout": {
                         "label": "Timeout (s)",
-                        "description": "How long one HTTP request may take. Leave blank for 180: "
-                        "a Fetch request can legitimately take that long.",
-                        "schema": {"type": ["integer", "null"], "default": 180},
+                        "description": f"How long one HTTP request may take. Leave blank for "
+                        f"{DEFAULT_TIMEOUT_SECONDS}: {REQUEST_TIMEOUT}.",
+                        "schema": {"type": ["integer", "null"], "default": DEFAULT_TIMEOUT_SECONDS},
                     },
                 },
             }

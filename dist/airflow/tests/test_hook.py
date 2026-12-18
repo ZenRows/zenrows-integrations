@@ -33,6 +33,24 @@ def test_a_connection_without_a_key_fails_the_task_rather_than_the_request(monke
         ZenrowsHook("no_key").get_conn()
 
 
+def test_a_connection_that_names_no_host_reaches_the_servers_from_the_spec(monkeypatch):
+    """The connection holds a host and the hook adds the version prefix, so the
+    two defaults have to come apart exactly where the spec's server URLs do: a
+    prefix kept in the host would send every request to /v1/v1/."""
+    monkeypatch.setenv("AIRFLOW_CONN_BARE", '{"conn_type": "zenrows", "password": "k"}')
+    bare = ZenrowsHook("bare")
+    with respx.mock(assert_all_called=True) as router:
+        page = router.get(url__startswith="https://api.zenrows.com/v1/?").mock(
+            return_value=httpx.Response(200, text="ok", headers={"Content-Type": "text/plain"})
+        )
+        job = router.get(url=f"https://async.api.zenrows.com/v1/jobs/{JOB}").mock(
+            return_value=httpx.Response(200, json={"job_id": JOB, "latest_run": {"status": "completed"}})
+        )
+        bare.fetch("https://example.com/")
+        bare.get_job("batch", JOB)
+        assert page.called and job.called
+
+
 def test_the_key_travels_in_a_header_and_never_in_the_url(hook: ZenrowsHook):
     with respx.mock(assert_all_called=False) as router:
         route = router.get(host="api.zenrows.com", path="/v1/").mock(

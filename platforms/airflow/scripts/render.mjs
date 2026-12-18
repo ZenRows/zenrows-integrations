@@ -1,16 +1,13 @@
-// Two files this host cannot keep as source.
+// The one file this host cannot keep as source: README.md.
 //
-// 1. src/zenrows_provider/__init__.py carries __version__. Python is outside the
-//    render's textFile regex, so a {{version}} written there would ship
-//    unfilled; emitting the module here is the only way its version can come
-//    from .release-please-manifest.json like every other host's. It carries the
-//    release-please annotation as well, so a release PR rewrites the committed
-//    copy to the same bytes this renderer would produce.
-// 2. README.md. A code host's platforms/<host>/README.md documents the
-//    integration in this repo and is deliberately left out of dist/, but PyPI
-//    shows a package's own README on its project page, so the package needs
-//    one. The two have different readers: the one in platforms/ is for whoever
-//    maintains this host, this one is for whoever installs the provider.
+// A code host's platforms/<host>/README.md documents the integration in this
+// repo and is deliberately left out of dist/, but PyPI shows a package's own
+// README on its project page, so the package needs one. The two have different
+// readers: the one in platforms/ is for whoever maintains this host, this one
+// is for whoever installs the provider.
+//
+// Everything else, src/zenrows_provider/__init__.py and its {{version}}
+// included, is a source file now that the render fills .py.
 //
 // fill() is not applied to what a host renderer returns, so it is called here.
 // That is what lets the cost sentences come from shared/billing.yaml rather
@@ -20,20 +17,7 @@
 
 const where = "platforms/airflow/scripts/render.mjs";
 
-const versionModule = (version) => `"""The Zenrows provider for Apache Airflow.
-
-Importing this module must stay cheap: provider discovery imports the package
-before it imports anything else, so nothing here may import Airflow.
-"""
-
-from __future__ import annotations
-
-__version__ = "${version}"  # x-release-please-version
-
-__all__ = ["__version__"]
-`;
-
-const readme = `# Zenrows provider for Apache Airflow
+const readme = ({ apiHost, batchHost, timeoutSeconds }) => `# Zenrows provider for Apache Airflow
 
 Operators, a hook and a trigger for the Zenrows API: Fetch one page, Extract
 structured fields from one page, run a Batch job over many URLs, and Crawl a
@@ -57,9 +41,9 @@ Add one connection of type **Zenrows**. Its id defaults to \`zenrows_default\`.
 | Field | What it holds |
 |---|---|
 | Password | Your Zenrows API key, from the [Zenrows dashboard](https://app.zenrows.com/). |
-| Host | The API base URL. Leave it blank for \`https://api.zenrows.com\`. |
-| Batch API URL | Batch runs on its own host. Leave it blank for \`https://async.api.zenrows.com\`. |
-| Timeout (s) | How long one HTTP request may take. Leave it blank for 180. |
+| Host | The API base URL. Leave it blank for \`${apiHost}\`. |
+| Batch API URL | Batch runs on its own host. Leave it blank for \`${batchHost}\`. |
+| Timeout (s) | How long one HTTP request may take. Leave it blank for ${timeoutSeconds}. |
 
 Without the UI:
 
@@ -219,9 +203,17 @@ or a Clear starts a fresh job instead of replaying the old one's results. Pass
 `;
 
 export default function render({ values, fill }) {
+  // The spec's server URLs carry the version prefix; a connection holds the
+  // host alone, which is what these lines tell a reader to leave blank for.
+  const host = (token) => JSON.parse(fill(token)).split("/").slice(0, 3).join("/");
   const out = {
-    "src/zenrows_provider/__init__.py": versionModule(values.version),
-    "README.md": fill(readme),
+    "README.md": fill(
+      readme({
+        apiHost: host("{{api:GET / server}}"),
+        batchHost: host("{{api:POST /jobs server}}"),
+        timeoutSeconds: values.request_timeout_ms / 1000,
+      }),
+    ),
   };
   // fill() leaves a token it does not know as it is, and the render's
   // leftover-token sweep would then fail the build. Catching it here names the

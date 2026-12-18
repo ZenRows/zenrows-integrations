@@ -64,13 +64,16 @@ must agree on.
   `X-ZenRows-Client` header, and this file names the classes it documents. Our
   published Python SDK keeps the capital R in its client class, so the two
   spellings do diverge. That is deliberate, not a typo to fix.
-- **Python is not filled.** `.py` is outside the render's `textFile` regex, so a
-  `{{…}}` in a Python source would ship unfilled. The version module is emitted
-  by `scripts/render.mjs` instead, and `pyproject.toml` is TOML, which does fill.
+- **Python is filled, so no value the spec owns is written out here.** The two
+  base URLs come from `{{api:GET / server}}` and `{{api:POST /jobs server}}`,
+  the request timeout from `shared/vars.yaml` and its sentence from
+  `shared/text/request-timeout.md`, and `__version__` from `{{version}}` like
+  every other host's version. `scripts/render.mjs` is down to the one file this
+  host cannot keep as source, the README PyPI shows.
 - **No bare Jinja macro anywhere.** `{{ ds }}` and `{{ data_interval_start }}`
-  collide with this repo's own `{{…}}` syntax and fail the render's
-  leftover-token sweep. Dotted, piped and called forms such as
-  `{{ params.url }}` ship fine. Independently, `{{ ds }}` is undefined in a
+  collide with this repo's own `{{…}}` syntax and fail the render, which reads
+  them as a variable it does not have and names the source file. Dotted, piped
+  and called forms such as `{{ params.url }}` ship fine. Independently, `{{ ds }}` is undefined in a
   manual run of an unscheduled DAG, where `logical_date` is None, so the example
   DAGs would fail at template-render time even if the repo allowed it.
 - **Two API hosts.** Fetch, Extract and Crawl go to `api.zenrows.com/v1`; every
