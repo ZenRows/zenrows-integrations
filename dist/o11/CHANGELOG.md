@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/ZenRows/zenrows-integrations/compare/o11-v0.2.0...o11-v0.3.0) (2026-12-18)
+
+
+### Features
+
+* **client-header:** Monid and o11 send X-ZenRows-Client, and every code host must name itself ([#42](https://github.com/ZenRows/zenrows-integrations/issues/42)) ([d448257](https://github.com/ZenRows/zenrows-integrations/commit/d4482578b7b8edd7e91a7d0d5ef88be85f98717c))
+* **fetch:** Fetch Page promised Extract options it does not accept ([#54](https://github.com/ZenRows/zenrows-integrations/issues/54)) ([479e9f0](https://github.com/ZenRows/zenrows-integrations/commit/479e9f092d7f6972e1ebddd972d57702983ff267))
+* **o11:** charge Fetch and Extract from the credits field (include=credits) ([#46](https://github.com/ZenRows/zenrows-integrations/issues/46)) ([492fa05](https://github.com/ZenRows/zenrows-integrations/commit/492fa05572c420b99bd412884de6b68284ae5a79))
+
 ## [0.2.0](https://github.com/ZenRows/zenrows-integrations/compare/o11-v0.1.0...o11-v0.2.0) (2026-12-09)
 
 
