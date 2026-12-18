@@ -369,19 +369,23 @@ class ZenrowsHook(BaseHook):
 
     @staticmethod
     def idempotency_key(context: Mapping[str, Any], body: Mapping[str, Any]) -> str:
-        """A key over who is asking and what they are asking for.
+        """A key over who is asking, what they are asking for, and which try.
 
-        The try number is deliberately not part of it. A worker that submits a
-        job and dies before recording its id gets the same job back on its retry
-        instead of a second billed one, which is the case that actually costs
-        money. The price is that clearing a task inside 24 hours returns the
-        original job's results; the operators take an ``idempotency_key`` of your
-        own for when you want fresh ones.
+        The try number is in it because the API replays the job this key already
+        created for 24 hours. Without it a retry after a failed job would re-read
+        that same failed job, so the retry and fatal split in ``exceptions.py``
+        would never reach the API, and clearing a green task to re-scrape would
+        quietly return the old results.
+
+        Every HTTP attempt inside one try still shares the key, which is the case
+        that costs money: a worker that submits a job and dies before recording
+        its id gets that job back rather than a second billed one. Pass the
+        operators an ``idempotency_key`` of your own to widen or narrow this.
         """
         ti = context.get("ti") or context.get("task_instance")
         identity = [
             str(getattr(ti, name, "") or "")
-            for name in ("dag_id", "task_id", "run_id", "map_index")
+            for name in ("dag_id", "task_id", "run_id", "map_index", "try_number")
         ]
         canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256("|".join([*identity, canonical]).encode("utf-8")).hexdigest()

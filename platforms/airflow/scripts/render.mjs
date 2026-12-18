@@ -178,10 +178,11 @@ from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError
 ## Paying twice for one job
 
 Both create endpoints take an \`Idempotency-Key\`, and the operators send one
-derived from the DAG id, the task id, the run id, the map index and the request
-body, with no try number. A worker that submits a job and dies before recording
-its id therefore gets the same job back on its retry rather than a second billed
-one. Pass \`idempotency_key\` yourself, templated, to force a fresh job.
+derived from the DAG id, the task id, the run id, the map index, the try number
+and the request body. A worker that submits a job and dies before recording its
+id therefore gets that job back rather than a second billed one, while a retry
+or a Clear starts a fresh job instead of replaying the old one's results. Pass
+\`idempotency_key\` yourself, templated, to control that.
 
 ## Cost
 

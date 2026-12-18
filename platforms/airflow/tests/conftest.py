@@ -37,6 +37,7 @@ class FakeTaskInstance:
     task_id: str = "zenrows_task"
     run_id: str = "manual__2026-12-16T00:00:00"
     map_index: int = -1
+    try_number: int = 1
     pushed: dict[str, Any] = field(default_factory=dict)
 
     def xcom_push(self, key: str, value: Any) -> None:

@@ -140,13 +140,15 @@ def test_a_fetch_is_never_retried_inside_the_hook(hook: ZenrowsHook):
         assert route.call_count == 1
 
 
-def test_the_idempotency_key_ignores_the_try_number(context):
-    """A worker that submits and dies before recording the id must get the same job
-    back, not a second billed one."""
+def test_the_idempotency_key_varies_with_the_try_number(context):
+    """A retry and a Clear must reach the API as a new job. Without the try number
+    the API replays the original one for 24 hours, so a retry after a failure
+    re-reads the same failed job and a cleared green task returns stale results."""
     body = {"url": "https://example.com/"}
     first = ZenrowsHook.idempotency_key(context, body)
-    context["ti"].try_number = 7
     assert ZenrowsHook.idempotency_key(context, body) == first
+    context["ti"].try_number = 2
+    assert ZenrowsHook.idempotency_key(context, body) != first
     assert ZenrowsHook.idempotency_key(context, {"url": "https://other.example/"}) != first
     assert len(first) == 64
 
