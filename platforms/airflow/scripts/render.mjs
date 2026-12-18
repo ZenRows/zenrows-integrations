@@ -89,6 +89,25 @@ page = ZenrowsFetchOperator(
 It returns \`{"content", "content_type", "status_code", "request_id", "credits"}\`.
 Quote \`request_id\` in a support ticket.
 
+The whole page is in \`content\`, base64 when the body is not text, such as a PDF
+or a screenshot. XCom is Airflow's metadata database, so a DAG that fetches big
+pages, or many of them, should call the hook from a task of its own and write
+the body where bodies belong:
+
+\`\`\`python
+from airflow.sdk import task
+
+from zenrows_provider.hooks.zenrows import ZenrowsHook
+
+
+@task
+def fetch_to_storage(url: str) -> str:
+    page = ZenrowsHook().fetch(url, {"js_render": True})
+    key = f"pages/{hash(url)}.html"
+    # your own object store; only the key goes to XCom
+    return key
+\`\`\`
+
 ## Extract structured fields
 
 \`\`\`python

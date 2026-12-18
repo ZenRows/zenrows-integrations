@@ -5,6 +5,9 @@ host: "Airflow"
 host_full: "Apache Airflow"
 # Releases go to PyPI from the release workflow, so nobody uploads anything by hand.
 upload: false
+# A release waits for a prod-approvers approval. PyPI lets a version be yanked
+# but never re-uploaded, so a wrong wheel costs the version number for good.
+approval: true
 # The image the gate builds the wheel in and installs it into, one run per
 # version in airflow_versions. Its Python is the lowest the package supports, so
 # a 3.11 syntax slip cannot pass on a 3.12 runner.
