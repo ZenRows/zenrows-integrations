@@ -55,8 +55,9 @@ class ZenrowsCrawlOperator(BaseOperator):
         parse would silently become the API default of 100.
     :param output_format: ``html`` also stores each kept page, readable through
         ``ZenrowsHook.get_crawl_content``.
-    :param job_timeout: how long the crawl may take. It is both the deadline
-        this operator polls to and the timeout ``defer()`` is given.
+    :param job_timeout: how long the crawl may take, and the deadline both
+        branches poll to. A deferral is given a little longer, so the trigger
+        reaches its own deadline first and gets to stop the crawl.
     :param deferrable: wait on the triggerer instead of holding a worker slot.
     """
 
@@ -121,8 +122,10 @@ class ZenrowsCrawlOperator(BaseOperator):
                 ),
                 method_name="execute_complete",
                 # Never None, or a deployment with no triggerer leaves this task
-                # deferred for good: nothing reaps a NULL trigger timeout.
-                timeout=self.job_timeout,
+                # deferred for good: nothing reaps a NULL trigger timeout. Longer
+                # than the deadline the trigger was given, so the trigger is the
+                # one that gives up: see ZenrowsHook.defer_margin.
+                timeout=self.job_timeout + timedelta(seconds=hook.defer_margin(self.poll_interval)),
             )
         try:
             crawl = hook.wait_for_job(KIND, crawl_id, poll_interval=self.poll_interval, deadline=deadline)

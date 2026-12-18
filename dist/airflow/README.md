@@ -124,9 +124,12 @@ place, which is simpler and costs one worker slot per running job.
 Set `[operators] default_deferrable = True` in your Airflow configuration to
 make it the default for every operator that offers it.
 
-Both branches end at `job_timeout`, a real `timedelta`, which is also what
-`defer()` is given. A deferral with no timeout would sit in `deferred` forever on
-a deployment whose triggerer is down, because nothing reaps it.
+Both branches end at `job_timeout`, a real `timedelta`. A deferral is given
+that plus a margin, so the trigger reaches its own deadline first, reports the
+timeout and cancels the job; Airflow's own timeout firing first would fail the
+task outright and leave the job running and billed. The margin is never None
+either, because a deferral with no timeout sits in `deferred` forever on a
+deployment whose triggerer is down: nothing reaps it.
 
 ## Retries
 

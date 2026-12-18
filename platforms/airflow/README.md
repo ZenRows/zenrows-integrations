@@ -79,10 +79,15 @@ must agree on.
   fails in production.
 - **The trigger serializes primitives only.** Its row holds the connection id,
   never a connection, a hook or the API key.
-- **`defer()` always gets a real timeout.** The scheduler reaps a deferred task
-  with `trigger_timeout < utcnow()`, and NULL never satisfies that, so a task
-  deferred with `timeout=None` waits forever on a deployment whose triggerer is
-  down.
+- **`defer()` always gets a real timeout, and a longer one than the trigger's.**
+  The scheduler reaps a deferred task with `trigger_timeout < utcnow()`, and
+  NULL never satisfies that, so a task deferred with `timeout=None` waits
+  forever on a deployment whose triggerer is down. Equal to the trigger's own
+  deadline is the other failure: Airflow's timeout wins the race, fails the task
+  with no `execute_complete`, and nothing cancels the job, which goes on running
+  and being billed. `ZenrowsHook.defer_margin` sizes the gap from the hook's own
+  retry policy, because the trigger's last read can be in its fourth attempt
+  when the deadline passes.
 - **Changing a trigger needs a triggerer restart.** The running triggerer keeps
   the old module. Recreate the container when testing a trigger change.
 - **The async connection lookup does not work in a 3.1 triggerer.**

@@ -27,6 +27,8 @@ CONN_ID = "zenrows_test"
 API_KEY = "test-key-not-a-real-one"
 API_HOST = "https://api.zenrows.com"
 BATCH_HOST = "https://async.api.zenrows.com"
+# Short, so a test that exercises the retry policy does not wait on it.
+CONN_TIMEOUT = 5.0
 
 
 @dataclass
@@ -66,7 +68,7 @@ def zenrows_conn(monkeypatch: pytest.MonkeyPatch) -> str:
                 "password": API_KEY,
                 # Airflow hands extra values back as strings whichever way the
                 # connection was made, so the fixture writes what it would read.
-                "extra": {"timeout": "5", "batch_host": BATCH_HOST},
+                "extra": {"timeout": str(CONN_TIMEOUT), "batch_host": BATCH_HOST},
             }
         ),
     )

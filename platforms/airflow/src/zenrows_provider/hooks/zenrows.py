@@ -38,7 +38,7 @@ from zenrows_provider.exceptions import (
 )
 from zenrows_provider.jobs import BATCH, JobRequest, JobSnapshot, kind_for
 
-__all__ = ["PageResponse", "ZenrowsHook", "poll_delays"]
+__all__ = ["RETRY_ATTEMPTS", "PageResponse", "ZenrowsHook", "poll_delays", "slowest_call"]
 
 DEFAULT_API_URL = "https://api.zenrows.com"
 DEFAULT_BATCH_URL = "https://async.api.zenrows.com"
@@ -48,7 +48,12 @@ API_PREFIX = "/v1"
 # name of this host in the integrations repository.
 CLIENT_ID = "airflow"
 
-_ATTEMPTS = 4
+# How many times one call is attempted before the error is the caller's. Public
+# because a deferral's timeout has to clear the longest a call can take.
+RETRY_ATTEMPTS = 4
+# The ceiling _delay() puts on a Retry-After, and so on one wait between
+# attempts.
+MAX_RETRY_WAIT = 60.0
 _TEXT_TYPES = ("text/", "application/json", "application/xml", "application/javascript")
 
 
@@ -111,6 +116,16 @@ def poll_delays(cap: float) -> Iterator[float]:
     while True:
         yield delay
         delay = min(delay * 1.5, cap)
+
+
+def slowest_call(timeout: float) -> float:
+    """The longest one call through this hook can take, in seconds.
+
+    Every attempt may spend the whole request timeout, and every wait between
+    two of them may be the Retry-After ceiling. Nothing here is a guess about
+    the API: it is this module's own retry policy, read back.
+    """
+    return RETRY_ATTEMPTS * timeout + (RETRY_ATTEMPTS - 1) * MAX_RETRY_WAIT
 
 
 def _headers(settings: _Settings) -> dict[str, str]:
@@ -378,6 +393,21 @@ class ZenrowsHook(BaseHook):
             except ZenrowsError as err:
                 self.log.warning("Could not cancel %s %s: %s", product.noun, job_id, err)
 
+    def defer_margin(self, poll_interval: float) -> float:
+        """How much longer than its own deadline a deferral has to live, in
+        seconds.
+
+        The trigger polls to the deadline and then answers, and two things can
+        delay that answer: the sleep it is in, which is at most one poll
+        interval, and the read it makes when it wakes, which the retry policy
+        above bounds. Whichever timeout fires first decides who cancels the job.
+        Airflow's own fails the task with no ``execute_complete``, so nothing
+        cancels and the job keeps running and being billed; the trigger's own
+        resumes the task, which cancels. So the margin takes whichever of the two
+        is longer, and a sixty-second guess would not have covered the read.
+        """
+        return max(2 * poll_interval, slowest_call(self.get_conn().timeout))
+
     @staticmethod
     def idempotency_key(context: Mapping[str, Any], body: Mapping[str, Any]) -> str:
         """A key over who is asking, what they are asking for, and which try.
@@ -465,7 +495,7 @@ class ZenrowsHook(BaseHook):
         retryable_codes: frozenset[str] = frozenset(),
     ) -> httpx.Response:
         url = _url(settings, request)
-        for attempt in range(_ATTEMPTS):
+        for attempt in range(RETRY_ATTEMPTS):
             response: httpx.Response | None = None
             try:
                 response = client.request(
@@ -482,7 +512,7 @@ class ZenrowsHook(BaseHook):
                     response.headers,
                     retryable_codes=retryable_codes,
                 )
-            if not retry or is_fatal(error) or attempt == _ATTEMPTS - 1:
+            if not retry or is_fatal(error) or attempt == RETRY_ATTEMPTS - 1:
                 raise error
             self.log.warning("Retrying Zenrows %s %s: %s", request.method, request.path, error)
             time.sleep(_delay(attempt, response))
@@ -500,7 +530,7 @@ class ZenrowsHook(BaseHook):
         retryable_codes: frozenset[str] = frozenset(),
     ) -> httpx.Response:
         url = _url(settings, request)
-        for attempt in range(_ATTEMPTS):
+        for attempt in range(RETRY_ATTEMPTS):
             response: httpx.Response | None = None
             try:
                 response = await client.request(
@@ -517,7 +547,7 @@ class ZenrowsHook(BaseHook):
                     response.headers,
                     retryable_codes=retryable_codes,
                 )
-            if not retry or is_fatal(error) or attempt == _ATTEMPTS - 1:
+            if not retry or is_fatal(error) or attempt == RETRY_ATTEMPTS - 1:
                 raise error
             self.log.warning("Retrying Zenrows %s %s: %s", request.method, request.path, error)
             await asyncio.sleep(_delay(attempt, response))

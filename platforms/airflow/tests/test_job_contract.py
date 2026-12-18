@@ -20,7 +20,8 @@ try:
 except ImportError:  # Airflow 3.1
     from airflow.exceptions import TaskDeferred
 
-from conftest import API_KEY, FakeTaskInstance
+from conftest import API_KEY, CONN_TIMEOUT, FakeTaskInstance
+from zenrows_provider.hooks.zenrows import RETRY_ATTEMPTS
 from zenrows_provider.operators.batch import ZenrowsBatchOperator
 from zenrows_provider.operators.crawl import ZenrowsCrawlOperator
 from zenrows_provider.triggers.zenrows import CLASSPATH, ZenrowsJobTrigger
@@ -136,8 +137,27 @@ def test_deferring_always_carries_a_real_timeout(product: Product, context, zenr
         with pytest.raises(TaskDeferred) as deferred:
             operator.execute(context)
     assert deferred.value.timeout is not None
-    assert deferred.value.timeout == operator.job_timeout
     assert deferred.value.method_name == "execute_complete"
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_the_deferral_outlives_the_deadline_it_gave_the_trigger(
+    product: Product, context, zenrows_conn
+):
+    """Whichever timeout fires first decides who cancels the job. Airflow's own
+    fails the task straight out, with no ``execute_complete`` and so no cancel,
+    and the job goes on running and being billed; the trigger's gives up, says
+    so, and the resume path cancels. So the deferral has to outlive the
+    trigger's deadline by more than the trigger can take to answer it: the sleep
+    it is in, and the read it makes on waking, which the hook retries up to
+    RETRY_ATTEMPTS times at the connection's request timeout apiece."""
+    operator = build(product, zenrows_conn, deferrable=True)
+    with mock_api(product):
+        with pytest.raises(TaskDeferred) as deferred:
+            operator.execute(context)
+    margin = deferred.value.timeout - operator.job_timeout
+    assert margin.total_seconds() >= RETRY_ATTEMPTS * CONN_TIMEOUT
+    assert margin.total_seconds() >= 2 * operator.poll_interval
 
 
 @pytest.mark.parametrize("product", PRODUCTS, ids=IDS)

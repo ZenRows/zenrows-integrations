@@ -49,9 +49,9 @@ class ZenrowsBatchOperator(BaseOperator):
         default, because a partial batch is a normal and useful outcome.
     :param max_results: how many rows reach XCom before it is truncated.
     :param poll_interval: the ceiling on the wait between polls, in seconds.
-    :param job_timeout: how long the job may take. It is both the deadline this
-        operator polls to and the timeout ``defer()`` is given, so the two cannot
-        disagree.
+    :param job_timeout: how long the job may take, and the deadline both branches
+        poll to. A deferral is given a little longer, so the trigger reaches its
+        own deadline first and gets to cancel the job.
     :param idempotency_key: force a fresh job by varying this. Templated.
     :param deferrable: wait on the triggerer instead of holding a worker slot.
     """
@@ -123,7 +123,9 @@ class ZenrowsBatchOperator(BaseOperator):
                 # Never None. The scheduler reaps a deferred task with
                 # trigger_timeout < utcnow(), and NULL never satisfies that, so a
                 # deferral with no timeout waits forever when no triggerer runs.
-                timeout=self.job_timeout,
+                # Longer than the deadline the trigger was given, so the trigger
+                # is the one that gives up: see ZenrowsHook.defer_margin.
+                timeout=self.job_timeout + timedelta(seconds=hook.defer_margin(self.poll_interval)),
             )
         try:
             run = hook.wait_for_job(KIND, job_id, poll_interval=self.poll_interval, deadline=deadline)
