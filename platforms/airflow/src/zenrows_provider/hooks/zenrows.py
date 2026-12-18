@@ -431,12 +431,15 @@ class ZenrowsHook(BaseHook):
 
     # --- transport --------------------------------------------------------
 
+    # follow_redirects stays off on both. httpx strips only Authorization on a
+    # cross-host redirect, so a followed one would hand X-API-Key to whatever the
+    # Location names. The API does not redirect, so this costs nothing.
     def _client(self, settings: _Settings) -> httpx.Client:
-        return httpx.Client(timeout=settings.timeout, headers=_headers(settings), follow_redirects=True)
+        return httpx.Client(timeout=settings.timeout, headers=_headers(settings), follow_redirects=False)
 
     def _aclient(self, settings: _Settings) -> httpx.AsyncClient:
         return httpx.AsyncClient(
-            timeout=settings.timeout, headers=_headers(settings), follow_redirects=True
+            timeout=settings.timeout, headers=_headers(settings), follow_redirects=False
         )
 
     def _send(

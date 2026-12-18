@@ -47,6 +47,43 @@ def test_the_key_travels_in_a_header_and_never_in_the_url(hook: ZenrowsHook):
     assert request.url.params["js_render"] == "true"
 
 
+def test_a_redirect_is_never_followed(hook: ZenrowsHook):
+    """httpx strips only ``Authorization`` on a cross-host redirect, so a followed
+    one would hand ``X-API-Key`` to whatever the ``Location`` names. The API does
+    not redirect, so refusing to follow costs nothing."""
+    with respx.mock(assert_all_called=False) as router:
+        router.get(host="api.zenrows.com", path="/v1/").mock(
+            return_value=httpx.Response(302, headers={"Location": "https://elsewhere.example/v1/"})
+        )
+        elsewhere = router.get(host="elsewhere.example").mock(
+            return_value=httpx.Response(200, text="not ours", headers={"Content-Type": "text/plain"})
+        )
+        with pytest.raises(ZenrowsError):
+            hook.fetch("https://example.com/")
+        assert not elsewhere.called
+
+
+@pytest.mark.asyncio
+async def test_the_triggerer_follows_no_redirect_either(hook: ZenrowsHook):
+    """The async client is the one a deferred task polls through, and it carries
+    the same key."""
+    with respx.mock(assert_all_called=False) as router:
+        router.get(host="api.zenrows.com", path="/v1/crawls/c_1").mock(
+            # Retry-After keeps this off the backoff schedule: a 302 is not a
+            # code the hook gives up on, so it spends its attempts first.
+            return_value=httpx.Response(
+                302,
+                headers={"Location": "https://elsewhere.example/v1/crawls/c_1", "Retry-After": "0"},
+            )
+        )
+        elsewhere = router.get(host="elsewhere.example").mock(
+            return_value=httpx.Response(200, json={"crawl_id": "c_1", "status": "completed"})
+        )
+        with pytest.raises(ZenrowsError):
+            await hook.aget_job("crawl", "c_1")
+        assert not elsewhere.called
+
+
 def test_a_parameter_left_unset_is_not_sent(hook: ZenrowsHook):
     """``mode=auto`` plus an explicit ``js_render=false`` is a 400, so an unset
     parameter has to stay unsent rather than default to False."""
