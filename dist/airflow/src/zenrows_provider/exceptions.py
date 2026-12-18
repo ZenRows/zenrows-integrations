@@ -22,6 +22,7 @@ from airflow.exceptions import AirflowException
 from zenrows_provider.version_compat import AirflowFailException
 
 __all__ = [
+    "IDEMPOTENCY_IN_FLIGHT_CODES",
     "ZenrowsDomainNotPreparedError",
     "ZenrowsError",
     "ZenrowsFatalError",
@@ -74,21 +75,30 @@ class ZenrowsWaitTimeout(ZenrowsFatalError):
     """The job did not reach a terminal state within ``job_timeout``."""
 
 
-# Codes that mean "later, not never": a concurrency or quota ceiling, a create
-# whose idempotency key is still in flight, and the server's own internal errors.
+# Codes that mean "later, not never": a concurrency or quota ceiling, and the
+# server's own internal errors.
 _RETRYABLE_CODES: Final[frozenset[str]] = frozenset(
     {
         "AUTH006",
         "AUTH008",
         "quota_exceeded",
         "too_many_crawls",
-        "idempotency_request_in_flight",
         "internal",
         "internal_error",
         "unavailable",
     }
 )
 _RETRYABLE_STATUS: Final[frozenset[int]] = frozenset({408, 425, 429})
+
+# The two codes a create answers while the first request carrying its
+# ``Idempotency-Key`` is still in flight: Crawl's 409 and Batch's 409. They are
+# retryable only where the body is known to be the same body, which is inside
+# ``ZenrowsHook.create_job``, because Batch spends
+# ``idempotency_key_conflict`` on "this key, a different body" as well, and that
+# one no retry can fix.
+IDEMPOTENCY_IN_FLIGHT_CODES: Final[frozenset[str]] = frozenset(
+    {"idempotency_key_conflict", "idempotency_request_in_flight"}
+)
 
 
 def _problem(body: bytes) -> dict[str, Any]:
@@ -100,9 +110,17 @@ def _problem(body: bytes) -> dict[str, Any]:
 
 
 def error_from_response(
-    status: int, body: bytes, headers: Mapping[str, str] | None = None
+    status: int,
+    body: bytes,
+    headers: Mapping[str, str] | None = None,
+    *,
+    retryable_codes: frozenset[str] = frozenset(),
 ) -> ZenrowsError:
     """Build the exception for a non-2xx response. Pure: body and headers only.
+
+    ``retryable_codes`` are codes this one call may retry that the table would
+    otherwise call permanent. One code can mean both things depending on what
+    was sent, and only the caller knows what it sent.
 
     The code is read before the status because the three Zenrows vocabularies
     (``AUTH``/``REQS``/``RESP``, the Batch snake_case codes and the Crawl ones)
@@ -131,14 +149,14 @@ def error_from_response(
         "detail": str(detail) if detail else None,
         "request_id": request_id,
     }
-    return _class_for(status, code)(message, **kwargs)
+    return _class_for(status, code, retryable_codes)(message, **kwargs)
 
 
-def _class_for(status: int, code: str | None) -> type[ZenrowsError]:
+def _class_for(status: int, code: str | None, retryable_codes: frozenset[str]) -> type[ZenrowsError]:
     if code == "REQS007":
         return ZenrowsDomainNotPreparedError
     if code:
-        if code in _RETRYABLE_CODES:
+        if code in retryable_codes or code in _RETRYABLE_CODES:
             return ZenrowsError
         # Zenrows reached the target and could not return the page: a different
         # proxy or a later attempt genuinely can succeed.

@@ -29,6 +29,7 @@ from airflow.sdk import BaseHook
 
 from zenrows_provider import __version__
 from zenrows_provider.exceptions import (
+    IDEMPOTENCY_IN_FLIGHT_CODES,
     ZenrowsError,
     ZenrowsFatalError,
     ZenrowsWaitTimeout,
@@ -270,14 +271,24 @@ class ZenrowsHook(BaseHook):
 
         Retrying it is safe only because of the idempotency key: the same key with
         the same body returns the original job for 24 hours rather than starting
-        and billing a second one.
+        and billing a second one. This is also the only place that may retry a
+        conflict on that key, because it is the only place that knows the body
+        has not changed.
         """
         product = kind_for(kind)
         settings = self.get_conn()
         request = product.create_request()
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
         with self._client(settings) as client:
-            response = self._send(client, settings, request, retry=True, json_body=body, headers=headers)
+            response = self._send(
+                client,
+                settings,
+                request,
+                retry=True,
+                json_body=body,
+                headers=headers,
+                retryable_codes=IDEMPOTENCY_IN_FLIGHT_CODES,
+            )
         return product.id_from_create(response.json())
 
     def get_job(self, kind: str, job_id: str) -> JobSnapshot:
@@ -451,6 +462,7 @@ class ZenrowsHook(BaseHook):
         retry: bool,
         json_body: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
+        retryable_codes: frozenset[str] = frozenset(),
     ) -> httpx.Response:
         url = _url(settings, request)
         for attempt in range(_ATTEMPTS):
@@ -464,7 +476,12 @@ class ZenrowsHook(BaseHook):
             else:
                 if response.is_success:
                     return response
-                error = error_from_response(response.status_code, response.content, response.headers)
+                error = error_from_response(
+                    response.status_code,
+                    response.content,
+                    response.headers,
+                    retryable_codes=retryable_codes,
+                )
             if not retry or is_fatal(error) or attempt == _ATTEMPTS - 1:
                 raise error
             self.log.warning("Retrying Zenrows %s %s: %s", request.method, request.path, error)
@@ -480,6 +497,7 @@ class ZenrowsHook(BaseHook):
         retry: bool,
         json_body: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
+        retryable_codes: frozenset[str] = frozenset(),
     ) -> httpx.Response:
         url = _url(settings, request)
         for attempt in range(_ATTEMPTS):
@@ -493,7 +511,12 @@ class ZenrowsHook(BaseHook):
             else:
                 if response.is_success:
                     return response
-                error = error_from_response(response.status_code, response.content, response.headers)
+                error = error_from_response(
+                    response.status_code,
+                    response.content,
+                    response.headers,
+                    retryable_codes=retryable_codes,
+                )
             if not retry or is_fatal(error) or attempt == _ATTEMPTS - 1:
                 raise error
             self.log.warning("Retrying Zenrows %s %s: %s", request.method, request.path, error)

@@ -7,6 +7,7 @@ import json
 import pytest
 
 from zenrows_provider.exceptions import (
+    IDEMPOTENCY_IN_FLIGHT_CODES,
     ZenrowsDomainNotPreparedError,
     ZenrowsError,
     ZenrowsFatalError,
@@ -33,7 +34,10 @@ def problem(**fields: object) -> bytes:
         (422, problem(code="RESP001", detail="Could not return the page."), ZenrowsError, True),
         (503, b"upstream is down", ZenrowsError, True),
         (429, b"", ZenrowsError, True),
-        (409, problem(code="idempotency_request_in_flight"), ZenrowsError, True),
+        # Both in-flight codes, which only a create can meet, and only a create
+        # may retry: see the test below.
+        (409, problem(code="idempotency_request_in_flight"), ZenrowsFatalError, False),
+        (409, problem(code="idempotency_key_conflict"), ZenrowsFatalError, False),
     ],
 )
 def test_the_code_decides_before_the_status(status, body, expected, retried):
@@ -42,6 +46,16 @@ def test_the_code_decides_before_the_status(status, body, expected, retried):
     error = error_from_response(status, body, {})
     assert type(error) is expected
     assert is_fatal(error) is not retried
+
+
+@pytest.mark.parametrize("code", sorted(IDEMPOTENCY_IN_FLIGHT_CODES))
+def test_a_conflict_on_an_idempotency_key_is_retryable_only_where_the_body_is_known(code):
+    """Batch spends ``idempotency_key_conflict`` on "this key, a different body"
+    as well as on "the first request with it is still running", and only the
+    caller knows which it sent. A create knows; nothing else does."""
+    body = problem(code=code, detail="Request in flight.")
+    assert is_fatal(error_from_response(409, body, {}))
+    assert not is_fatal(error_from_response(409, body, {}, retryable_codes=IDEMPOTENCY_IN_FLIGHT_CODES))
 
 
 def test_the_message_carries_what_a_support_ticket_needs():

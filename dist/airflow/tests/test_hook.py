@@ -165,6 +165,56 @@ def test_a_read_that_failed_once_is_tried_again(hook: ZenrowsHook):
         assert route.call_count == 2
 
 
+def test_a_create_whose_first_attempt_is_still_in_flight_is_tried_again(hook: ZenrowsHook):
+    """Batch answers 409 ``idempotency_key_conflict`` both for "same key, another
+    body" and for "the first request with this key has not finished". Inside
+    ``create_job`` the body is the same body, so only the second reading applies
+    and giving up there would fail a task over a race with itself."""
+    with respx.mock(assert_all_called=False) as router:
+        route = router.post(host="async.api.zenrows.com", path="/v1/jobs").mock(
+            side_effect=[
+                httpx.Response(
+                    409,
+                    headers={"Retry-After": "0"},
+                    json={"code": "idempotency_key_conflict", "detail": "Request in flight."},
+                ),
+                httpx.Response(201, json={"job_id": JOB}),
+            ]
+        )
+        assert hook.create_job("batch", {"tasks": []}, idempotency_key="k") == JOB
+        assert route.call_count == 2
+
+
+def test_a_create_that_stays_in_flight_leaves_the_retry_to_airflow(hook: ZenrowsHook):
+    """Four attempts is a few seconds. A job that is still being created after
+    that is the task's ``retries`` to wait for, not a dead end."""
+    with respx.mock(assert_all_called=False) as router:
+        router.post(host="api.zenrows.com", path="/v1/crawls").mock(
+            return_value=httpx.Response(
+                409,
+                headers={"Retry-After": "0"},
+                json={"code": "idempotency_request_in_flight", "detail": "Still in progress."},
+            )
+        )
+        with pytest.raises(ZenrowsError) as failure:
+            hook.create_job("crawl", {"url": "https://example.com/"}, idempotency_key="k")
+    assert not isinstance(failure.value, ZenrowsFatalError)
+
+
+def test_a_conflict_outside_a_create_is_not_retried(hook: ZenrowsHook):
+    """``idempotency_key_conflict`` means "a different body" everywhere else, and
+    the same body is exactly what a retry would send again."""
+    with respx.mock(assert_all_called=False) as router:
+        route = router.get(host="async.api.zenrows.com", path=f"/v1/jobs/{JOB}").mock(
+            return_value=httpx.Response(
+                409, headers={"Retry-After": "0"}, json={"code": "idempotency_key_conflict"}
+            )
+        )
+        with pytest.raises(ZenrowsFatalError):
+            hook.get_job("batch", JOB)
+        assert route.call_count == 1
+
+
 def test_a_fetch_is_never_retried_inside_the_hook(hook: ZenrowsHook):
     """A Fetch that timed out on our side may have succeeded and been billed on
     theirs, so that budget belongs to the task's own retries."""
