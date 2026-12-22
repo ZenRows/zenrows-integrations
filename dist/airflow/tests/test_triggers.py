@@ -9,6 +9,7 @@ import httpx
 import pytest
 import respx
 
+from zenrows_provider.hooks.zenrows import ZenrowsHook
 from zenrows_provider.triggers.zenrows import CLASSPATH, ZenrowsJobTrigger
 
 CRAWL = "c_01M9ZTE04M4HRC5FDW2RTJMH0V"
@@ -99,13 +100,15 @@ async def test_a_kill_leaves_the_crawl_alone_when_asked_to(zenrows_conn):
 
 
 @pytest.mark.asyncio
-async def test_a_broken_poll_yields_an_event_rather_than_raising(zenrows_conn):
+async def test_a_broken_poll_yields_an_event_rather_than_raising(zenrows_conn, monkeypatch):
     """Raising out of run() fails the task instead of resuming it, which loses both
     the chance to cancel the job and the retry classification."""
-    with respx.mock(assert_all_called=False) as router:
-        router.get(host="api.zenrows.com", path=f"/v1/crawls/{CRAWL}").mock(
-            side_effect=httpx.ConnectError("name or service not known")
-        )
-        event = await build(zenrows_conn).run().asend(None)
+
+
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("a bug, not an outage")
+
+    monkeypatch.setattr(ZenrowsHook, "await_job", broken)
+    event = await build(zenrows_conn).run().asend(None)
     assert event.payload["outcome"] == "error"
     assert event.payload["permanent"] is False

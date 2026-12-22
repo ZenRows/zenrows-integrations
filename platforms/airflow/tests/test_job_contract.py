@@ -21,6 +21,7 @@ except ImportError:  # Airflow 3.1
     from airflow.exceptions import TaskDeferred
 
 from conftest import API_KEY, CONN_TIMEOUT, FakeTaskInstance
+from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError, ZenrowsJobFatalError
 from zenrows_provider.hooks.zenrows import RETRY_ATTEMPTS
 from zenrows_provider.operators.batch import ZenrowsBatchOperator
 from zenrows_provider.operators.crawl import ZenrowsCrawlOperator
@@ -278,6 +279,77 @@ def test_both_branches_return_the_same_xcom(product: Product, zenrows_conn):
     assert sync == resumed
 
 
+# Longer than one read's own retries, and the 200 is a proxy's error page.
+OUTAGE = [httpx.Response(503)] * (3 * RETRY_ATTEMPTS) + [httpx.Response(200, text="<html>")]
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_an_outage_while_the_job_runs_does_not_buy_a_second_one(product: Product, context, zenrows_conn, clock):
+    """Failing the task here would leave the job running and start another."""
+    operator = build(product, zenrows_conn, deferrable=False)
+    with mock_api(product) as router:
+        router["status"].side_effect = [*OUTAGE, httpx.Response(200, json=product.terminal)]
+        operator.execute(context)
+        assert router["create"].call_count == 1
+        assert not router["cancel"].called
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+@pytest.mark.asyncio
+async def test_the_trigger_outlasts_an_outage_too(product: Product, zenrows_conn, clock):
+    trigger = ZenrowsJobTrigger(
+        job_kind=product.kind,
+        job_id=product.job_id,
+        zenrows_conn_id=zenrows_conn,
+        poll_interval=0.01,
+        deadline=_far_future(),
+    )
+    with mock_api(product) as router:
+        router["status"].side_effect = [*OUTAGE, httpx.Response(200, json=product.terminal)]
+        event = await trigger.run().asend(None)
+    assert event.payload["outcome"] == "terminal"
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+@pytest.mark.parametrize(
+    "answer", [httpx.Response(503), httpx.Response(401, json={"code": "AUTH002"})], ids=["outage", "refused"]
+)
+def test_a_wait_that_gives_up_cancels_the_job(product: Product, answer, context, zenrows_conn, clock):
+    operator = build(product, zenrows_conn, deferrable=False)
+    with mock_api(product) as router:
+        router["status"].mock(return_value=answer)
+        with pytest.raises(ZenrowsFatalError):
+            operator.execute(context)
+        assert router["cancel"].called
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_a_resume_after_a_broken_poll_cancels_the_job(product: Product, context, zenrows_conn):
+    operator = build(product, zenrows_conn, deferrable=True)
+    with mock_api(product) as router:
+        with pytest.raises(ZenrowsError):
+            operator.execute_complete(context, event={"outcome": "error", "job_id": product.job_id})
+        assert router["cancel"].called
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+@pytest.mark.parametrize("endpoint", ["status", "results"])
+def test_a_finished_job_is_never_bought_again_because_reading_it_failed(
+    product: Product, endpoint, context, zenrows_conn, clock
+):
+    operator = build(product, zenrows_conn, deferrable=True)
+    ended = {"outcome": "terminal", "job_kind": product.kind, "job_id": product.job_id}
+    good = httpx.Response(200, json=product.terminal if endpoint == "status" else product.results)
+    with mock_api(product) as router:
+        router[endpoint].side_effect = [*OUTAGE, good]
+        assert operator.execute_complete(context, event=ended)["results"]
+
+        router[endpoint].side_effect = None
+        router[endpoint].mock(return_value=httpx.Response(503))
+        with pytest.raises(ZenrowsJobFatalError, match="ended, but reading it failed"):
+            operator.execute_complete(context, event=ended)
+
+
 @pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
 def test_a_kill_cancels_the_job(product: Product, context, zenrows_conn):
     operator = build(product, zenrows_conn, deferrable=False)
@@ -290,8 +362,6 @@ def test_a_kill_cancels_the_job(product: Product, context, zenrows_conn):
 @pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
 def test_a_resume_with_no_event_fails_loudly(product: Product, context, zenrows_conn):
     """The resume method can legitimately be called with no event."""
-    from zenrows_provider.exceptions import ZenrowsError
-
     with pytest.raises(ZenrowsError):
         build(product, zenrows_conn, deferrable=True).execute_complete(context, event=None)
 

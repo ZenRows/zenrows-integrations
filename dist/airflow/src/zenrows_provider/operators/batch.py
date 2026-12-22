@@ -129,7 +129,8 @@ class ZenrowsBatchOperator(BaseOperator):
             )
         try:
             run = hook.wait_for_job(KIND, job_id, poll_interval=self.poll_interval, deadline=deadline)
-        except ZenrowsWaitTimeout:
+        except Exception:
+            # Whatever ended the wait, the job may still be running and billed.
             self._cancel(hook, job_id)
             raise
         return self._finish(hook, run)
@@ -144,13 +145,14 @@ class ZenrowsBatchOperator(BaseOperator):
             self._cancel(hook, job_id)
             raise ZenrowsWaitTimeout(str(event.get("message") or f"Batch job {job_id} timed out."))
         if outcome == "error":
+            self._cancel(hook, job_id)
             message = str(event.get("message") or f"Polling batch job {job_id} failed.")
             # The trigger already decided; re-reading the job to rediscover it
             # would cost a call and could answer differently.
             raise (ZenrowsJobFatalError if event.get("permanent") else ZenrowsJobError)(message)
         # Read the run again rather than trusting a serialized copy, so both
         # branches reach the verdict through the same parser.
-        return self._finish(hook, hook.get_job(KIND, job_id))
+        return self._finish(hook, hook.get_job(KIND, job_id, ended=True))
 
     def on_kill(self) -> None:
         if self._job_id:
@@ -171,7 +173,7 @@ class ZenrowsBatchOperator(BaseOperator):
         self._verdict(run)
         rows: list[dict[str, Any]] = []
         truncated = False
-        for row in hook.iter_results(KIND, run.job_id, results_filter=self.results_filter):
+        for row in hook.iter_results(KIND, run.job_id, results_filter=self.results_filter, ended=True):
             if len(rows) >= self.max_results:
                 truncated = True
                 self.log.warning(

@@ -19,10 +19,10 @@ import hashlib
 import json
 import random
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from urllib.parse import quote, urlsplit
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx
 from airflow.sdk import BaseHook
@@ -32,6 +32,7 @@ from zenrows_provider.exceptions import (
     IDEMPOTENCY_IN_FLIGHT_CODES,
     ZenrowsError,
     ZenrowsFatalError,
+    ZenrowsJobFatalError,
     ZenrowsWaitTimeout,
     error_from_response,
     is_fatal,
@@ -70,6 +71,11 @@ RETRY_ATTEMPTS = 4
 # The ceiling _delay() puts on a Retry-After, and so on one wait between
 # attempts.
 MAX_RETRY_WAIT = 60.0
+# How long an outage is waited out where giving up could buy a job twice: a
+# create that may already have started one, and the reads of a job that ended.
+# The wait for a running job has job_timeout for this instead.
+OUTAGE_PATIENCE = 600.0
+_T = TypeVar("_T")
 _TEXT_TYPES = ("text/", "application/json", "application/xml", "application/javascript")
 
 
@@ -90,6 +96,9 @@ class PageResponse:
     status_code: int
     request_id: str | None
     credits: float | None
+    # The target's own status, which the API sends only when it differs from the
+    # one it answered with: allowed_status_codes=404 is a 200 with a 404 here.
+    target_status_code: int | None = None
 
     @property
     def is_text(self) -> bool:
@@ -117,6 +126,7 @@ class PageResponse:
             "content_encoding": "utf-8" if text else "base64",
             "content_type": self.content_type,
             "status_code": self.status_code,
+            "target_status_code": self.target_status_code,
             "request_id": self.request_id,
             "credits": self.credits,
         }
@@ -194,18 +204,34 @@ def _transport_error(request: JobRequest | str, err: Exception) -> ZenrowsError:
     return ZenrowsError(f"Zenrows {where} failed: {type(err).__name__}: {err}")
 
 
+def _json(response: httpx.Response) -> Any:
+    """A job endpoint's body. One that is not JSON came from something in between,
+    such as a proxy's error page, so a later read can get past it."""
+    try:
+        return response.json()
+    except ValueError as err:
+        raise ZenrowsError(f"Zenrows answered {response.status_code} with a body that is not JSON: {err}") from None
+
+
+def _is_outage(error: ZenrowsError) -> bool:
+    """No answer, or the server's own failure, rather than a refusal."""
+    return not is_fatal(error) and (error.status is None or error.status >= 500)
+
+
 def _page_response(response: httpx.Response) -> PageResponse:
     credits = response.headers.get("X-Request-Credits")
     try:
         parsed = float(credits) if credits is not None else None
     except ValueError:
         parsed = None
+    target_status = response.headers.get("Zr-Status-Code", "")
     return PageResponse(
         content=response.content,
         content_type=response.headers.get("Content-Type", ""),
         status_code=response.status_code,
         request_id=response.headers.get("X-Request-Id"),
         credits=parsed,
+        target_status_code=int(target_status) if target_status.isdecimal() else None,
     )
 
 
@@ -305,27 +331,55 @@ class ZenrowsHook(BaseHook):
         and billing a second one. This is also the only place that may retry a
         conflict on that key, because it is the only place that knows the body
         has not changed.
+
+        A create that never got a clear answer may have started the job, and
+        Airflow's retry would send a new key and buy a second one. So an outage
+        is waited out under this key, and what is still unclear after that fails
+        for good.
         """
         product = kind_for(kind)
         settings = self.get_conn()
         request = product.create_request()
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
         with self._client(settings) as client:
-            response = self._send(
-                client,
-                settings,
-                request,
-                retry=True,
-                json_body=body,
-                headers=headers,
-                retryable_codes=IDEMPOTENCY_IN_FLIGHT_CODES,
-            )
-        return product.id_from_create(response.json())
 
-    def get_job(self, kind: str, job_id: str) -> JobSnapshot:
+            def create() -> str:
+                response = self._send(
+                    client,
+                    settings,
+                    request,
+                    retry=True,
+                    json_body=body,
+                    headers=headers,
+                    retryable_codes=IDEMPOTENCY_IN_FLIGHT_CODES,
+                )
+                return product.id_from_create(_json(response))
+
+            try:
+                return self._outlast(
+                    create, lambda err: _is_outage(err) or err.code == "idempotency_request_in_flight"
+                )
+            except ZenrowsError as err:
+                if not _is_outage(err) and err.code not in IDEMPOTENCY_IN_FLIGHT_CODES:
+                    raise
+                raise ZenrowsFatalError(
+                    f"Zenrows may have started this {product.noun} without confirming it: {err}. "
+                    "It is not retried, because a retry would start and bill another one; check "
+                    "your Zenrows dashboard before you clear the task.",
+                    status=err.status,
+                    code=err.code,
+                    request_id=err.request_id,
+                ) from err
+
+    def get_job(self, kind: str, job_id: str, *, ended: bool = False) -> JobSnapshot:
+        """One status read. ``ended`` is what it means on ``iter_results``."""
         settings = self.get_conn()
         with self._client(settings) as client:
-            return self._snapshot(client, settings, kind, job_id)
+
+            def read() -> JobSnapshot:
+                return self._snapshot(client, settings, kind, job_id)
+
+            return self._read_ended(kind, job_id, read) if ended else read()
 
     async def aget_job(self, kind: str, job_id: str) -> JobSnapshot:
         settings = await self.aget_conn()
@@ -335,12 +389,20 @@ class ZenrowsHook(BaseHook):
     def wait_for_job(
         self, kind: str, job_id: str, *, poll_interval: float, deadline: float
     ) -> JobSnapshot:
-        """Poll until terminal, holding the worker. ``deadline`` is epoch seconds."""
+        """Poll until terminal, holding the worker. ``deadline`` is epoch seconds.
+
+        A read that fails for a reason that can pass counts as "still running",
+        so an outage shorter than the deadline costs a wait and not the job.
+        """
         settings = self.get_conn()
         delays = poll_delays(poll_interval)
         with self._client(settings) as client:
             while True:
-                snapshot = self._snapshot(client, settings, kind, job_id)
+                snapshot: JobSnapshot | None = None
+                try:
+                    snapshot = self._snapshot(client, settings, kind, job_id)
+                except ZenrowsError as err:
+                    self._tolerate(err, kind, job_id)
                 wait = self._after_poll(snapshot, kind, job_id, deadline, next(delays))
                 if wait is None:
                     return snapshot
@@ -359,19 +421,28 @@ class ZenrowsHook(BaseHook):
         delays = poll_delays(poll_interval)
         async with self._aclient(settings) as client:
             while True:
-                snapshot = await self._asnapshot(client, settings, kind, job_id)
+                snapshot: JobSnapshot | None = None
+                try:
+                    snapshot = await self._asnapshot(client, settings, kind, job_id)
+                except ZenrowsError as err:
+                    self._tolerate(err, kind, job_id)
                 wait = self._after_poll(snapshot, kind, job_id, deadline, next(delays))
                 if wait is None:
                     return snapshot
                 await asyncio.sleep(wait)
 
     def iter_results(
-        self, kind: str, job_id: str, *, results_filter: str | None = None
+        self, kind: str, job_id: str, *, results_filter: str | None = None, ended: bool = False
     ) -> Iterator[dict[str, Any]]:
         """Every result row, following the cursor to the end.
 
         One read of either product's results endpoint is a page, not the result
         set. This is the only place that knows that.
+
+        The operators pass ``ended``: the job is over and paid for, and a retry
+        of their task would buy it again. So an outage is waited out, and a read
+        that still fails is final. A task that only reads needs neither, because
+        its own retry costs nothing.
         """
         product = kind_for(kind)
         settings = self.get_conn()
@@ -379,14 +450,16 @@ class ZenrowsHook(BaseHook):
         with self._client(settings) as client:
             while True:
                 request = product.results_request(job_id, cursor, results_filter)
-                rows, next_cursor = product.results_page(
-                    self._send(client, settings, request, retry=True).json()
-                )
+
+                def read(request: JobRequest = request) -> tuple[list[dict[str, Any]], str | None]:
+                    return product.results_page(_json(self._send(client, settings, request, retry=True)))
+
+                rows, next_cursor = self._read_ended(kind, job_id, read) if ended else read()
                 yield from rows
                 if not next_cursor:
                     return
                 if next_cursor == cursor:
-                    raise ZenrowsError(
+                    raise ZenrowsFatalError(
                         f"Zenrows returned the same results cursor twice for {job_id}; "
                         "stopping rather than paging forever."
                     )
@@ -450,22 +523,57 @@ class ZenrowsHook(BaseHook):
 
     # --- the parts both branches share -----------------------------------
 
+    def _outlast(self, call: Callable[[], _T], worth_waiting: Callable[[ZenrowsError], bool]) -> _T:
+        """Repeat ``call`` through the failures ``worth_waiting`` accepts, for up to
+        ``OUTAGE_PATIENCE``. Each call has already spent the transport's retries."""
+        deadline = time.time() + OUTAGE_PATIENCE
+        for delay in poll_delays(30.0):
+            try:
+                return call()
+            except ZenrowsError as err:
+                remaining = deadline - time.time()
+                if remaining <= 0 or not worth_waiting(err):
+                    raise
+                self.log.warning("Zenrows is not answering, trying again: %s", err)
+            time.sleep(min(delay, remaining))
+        raise AssertionError("poll_delays never ends")
+
+    def _read_ended(self, kind: str, job_id: str, read: Callable[[], _T]) -> _T:
+        try:
+            return self._outlast(read, lambda err: not is_fatal(err))
+        except ZenrowsError as err:
+            raise ZenrowsJobFatalError(
+                f"Zenrows {kind_for(kind).noun} {job_id} ended, but reading it failed: {err}. It is "
+                "not retried, because a retry would start and bill another one; its results can "
+                "still be read with ZenrowsHook.iter_results.",
+                status=err.status,
+                code=err.code,
+                request_id=err.request_id,
+            ) from err
+
+    def _tolerate(self, err: ZenrowsError, kind: str, job_id: str) -> None:
+        if is_fatal(err):
+            raise err
+        self.log.warning("Could not read Zenrows %s %s, polling on: %s", kind_for(kind).noun, job_id, err)
+
     def _after_poll(
-        self, snapshot: JobSnapshot, kind: str, job_id: str, deadline: float, delay: float
+        self, snapshot: JobSnapshot | None, kind: str, job_id: str, deadline: float, delay: float
     ) -> float | None:
-        """How long to wait before the next poll, or ``None`` once terminal.
+        """How long to wait before the next poll, or ``None`` once terminal. A
+        ``snapshot`` of ``None`` is a poll that could not be read.
 
         One copy of the decision, so the worker's loop and the triggerer's loop
         cannot drift apart on what terminal means or when to give up.
         """
-        self.log.info("Zenrows %s %s: %s", kind_for(kind).noun, job_id, snapshot.progress)
-        if snapshot.is_terminal:
-            return None
+        if snapshot is not None:
+            self.log.info("Zenrows %s %s: %s", kind_for(kind).noun, job_id, snapshot.progress)
+            if snapshot.is_terminal:
+                return None
         remaining = deadline - time.time()
         if remaining <= 0:
+            state = f"still {snapshot.status}" if snapshot is not None else "not readable"
             raise ZenrowsWaitTimeout(
-                f"Zenrows {kind_for(kind).noun} {job_id} was still {snapshot.status} at the "
-                "job_timeout."
+                f"Zenrows {kind_for(kind).noun} {job_id} was {state} at the job_timeout."
             )
         return min(delay, remaining)
 
@@ -478,14 +586,14 @@ class ZenrowsHook(BaseHook):
     def _snapshot(self, client: httpx.Client, settings: _Settings, kind: str, job_id: str) -> JobSnapshot:
         product = kind_for(kind)
         response = self._send(client, settings, product.status_request(job_id), retry=True)
-        return product.snapshot(response.json())
+        return product.snapshot(_json(response))
 
     async def _asnapshot(
         self, client: httpx.AsyncClient, settings: _Settings, kind: str, job_id: str
     ) -> JobSnapshot:
         product = kind_for(kind)
         response = await self._asend(client, settings, product.status_request(job_id), retry=True)
-        return product.snapshot(response.json())
+        return product.snapshot(_json(response))
 
     # --- transport --------------------------------------------------------
 

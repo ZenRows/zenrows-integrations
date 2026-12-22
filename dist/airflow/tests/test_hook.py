@@ -8,7 +8,7 @@ import respx
 
 from conftest import API_KEY
 from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError
-from zenrows_provider.hooks.zenrows import PageResponse, ZenrowsHook, poll_delays
+from zenrows_provider.hooks.zenrows import RETRY_ATTEMPTS, PageResponse, ZenrowsHook, poll_delays
 
 JOB = "01M9ZTD3XF88J591KZ8Q4AF24R"
 
@@ -203,16 +203,41 @@ def test_a_create_whose_first_attempt_is_still_in_flight_is_tried_again(hook: Ze
         assert route.call_count == 2
 
 
-def test_a_create_that_stays_in_flight_leaves_the_retry_to_airflow(hook: ZenrowsHook):
-    """Four attempts is a few seconds. A job that is still being created after
-    that is the task's ``retries`` to wait for, not a dead end."""
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(503),
+        httpx.ReadTimeout("no answer"),
+        httpx.Response(409, json={"code": "idempotency_request_in_flight"}),
+        httpx.Response(409, json={"code": "idempotency_key_conflict"}),
+    ],
+    ids=["503", "timeout", "crawl in flight", "batch in flight"],
+)
+def test_a_create_that_may_have_started_a_job_is_not_left_to_airflows_retry(
+    hook: ZenrowsHook, clock, answer
+):
+    """Airflow's retry sends a new key, so it would start and bill a second job."""
+    with respx.mock(assert_all_called=False) as router:
+        router.post(host="async.api.zenrows.com", path="/v1/jobs").mock(side_effect=[answer] * 200)
+        with pytest.raises(ZenrowsFatalError, match="may have started"):
+            hook.create_job("batch", {"tasks": []}, idempotency_key="k")
+
+
+def test_a_create_waits_an_outage_out_under_one_key(hook: ZenrowsHook, clock):
+    down = [httpx.Response(503)] * (3 * RETRY_ATTEMPTS)
+    with respx.mock(assert_all_called=False) as router:
+        route = router.post(host="async.api.zenrows.com", path="/v1/jobs").mock(
+            side_effect=[*down, httpx.Response(201, json={"job_id": JOB})]
+        )
+        assert hook.create_job("batch", {"tasks": []}, idempotency_key="k") == JOB
+        assert {call.request.headers["Idempotency-Key"] for call in route.calls} == {"k"}
+
+
+def test_a_create_the_api_refused_for_now_is_left_to_airflows_retry(hook: ZenrowsHook, clock):
+    """A quota refusal started nothing, so a new key later is safe."""
     with respx.mock(assert_all_called=False) as router:
         router.post(host="api.zenrows.com", path="/v1/crawls").mock(
-            return_value=httpx.Response(
-                409,
-                headers={"Retry-After": "0"},
-                json={"code": "idempotency_request_in_flight", "detail": "Still in progress."},
-            )
+            return_value=httpx.Response(429, json={"code": "too_many_crawls"})
         )
         with pytest.raises(ZenrowsError) as failure:
             hook.create_job("crawl", {"url": "https://example.com/"}, idempotency_key="k")

@@ -129,7 +129,8 @@ class ZenrowsCrawlOperator(BaseOperator):
             )
         try:
             crawl = hook.wait_for_job(KIND, crawl_id, poll_interval=self.poll_interval, deadline=deadline)
-        except ZenrowsWaitTimeout:
+        except Exception:
+            # Whatever ended the wait, the job may still be running and billed.
             self._cancel(hook, crawl_id)
             raise
         return self._finish(hook, crawl)
@@ -144,9 +145,10 @@ class ZenrowsCrawlOperator(BaseOperator):
             self._cancel(hook, crawl_id)
             raise ZenrowsWaitTimeout(str(event.get("message") or f"Crawl {crawl_id} timed out."))
         if outcome == "error":
+            self._cancel(hook, crawl_id)
             message = str(event.get("message") or f"Polling crawl {crawl_id} failed.")
             raise (ZenrowsJobFatalError if event.get("permanent") else ZenrowsJobError)(message)
-        return self._finish(hook, hook.get_job(KIND, crawl_id))
+        return self._finish(hook, hook.get_job(KIND, crawl_id, ended=True))
 
     def on_kill(self) -> None:
         if self._crawl_id:
@@ -173,7 +175,7 @@ class ZenrowsCrawlOperator(BaseOperator):
         self._verdict(crawl)
         rows: list[dict[str, Any]] = []
         truncated = False
-        for row in hook.iter_results(KIND, crawl.crawl_id):
+        for row in hook.iter_results(KIND, crawl.crawl_id, ended=True):
             if len(rows) >= self.max_results:
                 truncated = True
                 self.log.warning(

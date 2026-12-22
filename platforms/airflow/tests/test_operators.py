@@ -38,6 +38,16 @@ class TestFetch:
         assert result["credits"] == 5.0
         assert context["ti"].pushed["zenrows_request_id"] == "r1"
 
+    def test_it_returns_the_status_the_target_gave(self, context, zenrows_conn):
+        operator = ZenrowsFetchOperator(
+            task_id="t", url="https://example.com/", zenrows_conn_id=zenrows_conn, allowed_status_codes="404"
+        )
+        with fetch_mock(text="gone", headers={"Zr-Status-Code": "404"}):
+            result = operator.execute(context)
+        assert (result["status_code"], result["target_status_code"]) == (200, 404)
+        with fetch_mock(text="here"):
+            assert operator.execute(context)["target_status_code"] is None
+
     def test_a_named_argument_wins_over_the_escape_hatch(self, zenrows_conn):
         operator = ZenrowsFetchOperator(
             task_id="t",

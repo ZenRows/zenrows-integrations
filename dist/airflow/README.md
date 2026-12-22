@@ -51,7 +51,10 @@ page = ZenrowsFetchOperator(
 )
 ```
 
-It returns `{"content", "content_type", "status_code", "request_id", "credits"}`.
+It returns `{"content", "content_encoding", "content_type", "status_code",
+"target_status_code", "request_id", "credits"}`. `target_status_code` is the
+site's own status when it differs from `status_code`, for example the 404 of a
+page kept with `allowed_status_codes="404"`, and otherwise null.
 Quote `request_id` in a support ticket.
 
 The whole page is in `content`, base64 when the body is not text, such as a PDF
@@ -172,6 +175,18 @@ and the request body. A create whose response was lost gets that job back on
 the hook's own retry rather than a second billed one. A retry or a Clear, and a
 worker that dies after submitting, start a fresh job, which is billed again.
 Pass `idempotency_key` yourself, templated, to control that.
+
+A Zenrows or network outage does not buy a second job:
+
+- While the job runs, a poll that fails is tried again until `job_timeout`. A
+  task that stops waiting for any reason tries to cancel its job, unless you set
+  `cancel_on_kill=False`.
+- Once the job has ended, its results are read for up to 10 minutes. After that
+  the task fails without a retry. The job's id is in XCom, and
+  `ZenrowsHook().iter_results(kind, job_id)` reads its results.
+- A create that gets no clear answer is tried again under the same key for up to
+  10 minutes, and then fails without a retry. Check your Zenrows dashboard for
+  the job before you clear the task.
 
 ## Cost
 
