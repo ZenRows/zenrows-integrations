@@ -9,7 +9,8 @@ parameter added to the ``fetch`` or ``extract`` slice in
 through their renderers, and would reach this host through nobody.
 
 So the render fills both query schemas in here, and these tests fail until the
-operator catches up. The failure names the parameter.
+operator catches up, or until ``LEFT_OUT`` says why it does not. The failure
+names the parameter.
 """
 
 from __future__ import annotations
@@ -31,6 +32,18 @@ NOT_FROM_THE_SPEC = {"self", "zenrows_params", "zenrows_conn_id"}
 # Any value that is not None, so _params() keeps it.
 SENT = "x"
 
+# Spec parameters an operator does not offer as an argument, each with why. A DAG
+# can still send one through ``zenrows_params``. Leaving one out is a decision
+# written here, never a parameter nobody noticed.
+LEFT_OUT: dict[str, dict[str, str]] = {
+    "fetch": {
+        "include": "include=credits wraps the page in a JSON envelope next to the "
+        "credits billed, and the operator already returns those credits from the "
+        "X-Request-Credits header with the page as it came",
+    },
+    "extract": {},
+}
+
 
 def _named(operator: type) -> set[str]:
     """The API parameters the operator offers as arguments of its own."""
@@ -42,19 +55,29 @@ def _named(operator: type) -> set[str]:
     }
 
 
+def _offered(query: dict, slice_name: str) -> set[str]:
+    return set(query["properties"]) - set(LEFT_OUT[slice_name])
+
+
+def test_every_parameter_left_out_is_still_in_the_spec():
+    """A reason for a parameter the spec dropped is stale, and so is the list."""
+    assert set(LEFT_OUT["fetch"]) <= set(FETCH_QUERY["properties"])
+    assert set(LEFT_OUT["extract"]) <= set(EXTRACT_QUERY["properties"])
+
+
 def test_the_fetch_operator_offers_exactly_the_parameters_the_spec_lists():
-    assert _named(ZenrowsFetchOperator) == set(FETCH_QUERY["properties"])
+    assert _named(ZenrowsFetchOperator) == _offered(FETCH_QUERY, "fetch")
 
 
 def test_the_extract_operator_offers_exactly_the_parameters_the_spec_lists():
-    assert _named(ZenrowsExtractOperator) == set(EXTRACT_QUERY["properties"])
+    assert _named(ZenrowsExtractOperator) == _offered(EXTRACT_QUERY, "extract")
 
 
 def test_every_fetch_parameter_but_the_url_is_sent():
     """The url travels as the operator's subject, not as one of its parameters:
     the hook puts it in the query itself."""
     operator = ZenrowsFetchOperator(task_id="t", **{n: SENT for n in _named(ZenrowsFetchOperator)})
-    assert set(operator._params()) == set(FETCH_QUERY["properties"]) - {"url"}
+    assert set(operator._params()) == _offered(FETCH_QUERY, "fetch") - {"url"}
 
 
 def test_every_extract_parameter_but_the_url_is_sent():
@@ -67,4 +90,4 @@ def test_every_extract_parameter_but_the_url_is_sent():
             task_id="t", **{n: SENT for n in names if n != dropped}
         )
         sent |= set(operator._params())
-    assert sent == set(EXTRACT_QUERY["properties"]) - {"url"}
+    assert sent == _offered(EXTRACT_QUERY, "extract") - {"url"}
