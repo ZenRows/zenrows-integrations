@@ -91,6 +91,12 @@ must agree on.
   and being billed. `ZenrowsHook.defer_margin` sizes the gap from the hook's own
   retry policy, because the trigger's last read can be in its fourth attempt
   when the deadline passes.
+- **A kill looks like a restart before Airflow 3.4.** Those versions never call a
+  trigger's `on_kill`; they cancel `run()`, as a triggerer shutdown does, and they
+  cancel it again on every loop. So the trigger asks whether the task still waits
+  for this job, and does it in a task of its own that the next cancel cannot
+  abort. Unit tests alone missed both halves, so try a change here on a real
+  3.1 or 3.2: kill, clear, and restart the triggerer.
 - **Changing a trigger needs a triggerer restart.** The running triggerer keeps
   the old module. Recreate the container when testing a trigger change.
 - **The async connection lookup does not work in a 3.1 triggerer.**

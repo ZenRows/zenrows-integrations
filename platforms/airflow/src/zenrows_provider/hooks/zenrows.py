@@ -341,6 +341,17 @@ class ZenrowsHook(BaseHook):
         settings = self.get_conn()
         request = product.create_request()
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        seen: list[ZenrowsError] = []
+
+        def worth_waiting(err: ZenrowsError) -> bool:
+            # Batch gives "still in flight" and "this key, another body" one
+            # code. After an attempt that got no answer it is the first.
+            return (
+                _is_outage(err)
+                or err.code == "idempotency_request_in_flight"
+                or (err.code == "idempotency_key_conflict" and any(map(_is_outage, seen)))
+            )
+
         with self._client(settings) as client:
 
             def create() -> str:
@@ -352,13 +363,12 @@ class ZenrowsHook(BaseHook):
                     json_body=body,
                     headers=headers,
                     retryable_codes=IDEMPOTENCY_IN_FLIGHT_CODES,
+                    seen=seen,
                 )
                 return product.id_from_create(_json(response))
 
             try:
-                return self._outlast(
-                    create, lambda err: _is_outage(err) or err.code == "idempotency_request_in_flight"
-                )
+                return self._outlast(create, worth_waiting)
             except ZenrowsError as err:
                 if not _is_outage(err) and err.code not in IDEMPOTENCY_IN_FLIGHT_CODES:
                     raise
@@ -618,7 +628,9 @@ class ZenrowsHook(BaseHook):
         json_body: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
         retryable_codes: frozenset[str] = frozenset(),
+        seen: list[ZenrowsError] | None = None,
     ) -> httpx.Response:
+        """``seen`` collects every attempt's error, the retried ones included."""
         url = _url(settings, request)
         for attempt in range(RETRY_ATTEMPTS):
             response: httpx.Response | None = None
@@ -637,6 +649,8 @@ class ZenrowsHook(BaseHook):
                     response.headers,
                     retryable_codes=retryable_codes,
                 )
+            if seen is not None:
+                seen.append(error)
             if not retry or is_fatal(error) or attempt == RETRY_ATTEMPTS - 1:
                 raise error
             self.log.warning("Retrying Zenrows %s %s: %s", request.method, request.path, error)
@@ -685,6 +699,17 @@ def _url(settings: _Settings, request: JobRequest) -> str:
     return f"{settings.api_url}{API_PREFIX}{request.path}"
 
 
+def _base_url(value: Any, default: str, prefix: str) -> str:
+    """A host as people paste it: with or without the scheme, and with the version
+    prefix that ``_url`` adds itself."""
+    url = str(value or "").strip()
+    if not url:
+        return default
+    if "://" not in url:
+        url = f"https://{url}"
+    return url.rstrip("/").removesuffix(prefix).rstrip("/")
+
+
 def _parse_settings(conn: Any) -> _Settings:
     extra = conn.extra_dejson or {}
     if not conn.password:
@@ -693,8 +718,8 @@ def _parse_settings(conn: Any) -> _Settings:
         )
     return _Settings(
         api_key=conn.password,
-        api_url=str(conn.host or DEFAULT_API_URL).rstrip("/"),
-        batch_url=str(extra.get("batch_host") or DEFAULT_BATCH_URL).rstrip("/"),
+        api_url=_base_url(conn.host, DEFAULT_API_URL, API_PREFIX),
+        batch_url=_base_url(extra.get("batch_host"), DEFAULT_BATCH_URL, BATCH_PREFIX),
         # Airflow stringifies extra values whichever way the connection was
         # created, so {"timeout": 180} reads back as "180".
         timeout=float(extra.get("timeout") or DEFAULT_TIMEOUT),

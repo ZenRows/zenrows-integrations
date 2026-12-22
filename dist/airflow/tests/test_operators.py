@@ -140,7 +140,6 @@ class TestBatch:
             ("completed", 2, 1, False, None),
             ("completed", 2, 1, True, ZenrowsJobError),
             ("completed", 0, 3, False, ZenrowsJobError),
-            ("failed", 0, 0, False, ZenrowsJobFatalError),
             ("stopped", 1, 0, False, ZenrowsJobFatalError),
             ("deleted", 1, 0, False, ZenrowsJobFatalError),
         ],
@@ -195,6 +194,16 @@ class TestBatch:
             operator._verdict(run)
         assert "insufficient_credits" in str(failure.value)
         assert "Subscription has no credit available." in str(failure.value)
+
+    @pytest.mark.parametrize("reason", ["something_new", None])
+    def test_a_run_that_failed_for_an_unknown_reason_can_be_retried(self, reason, zenrows_conn):
+        run = BatchRun.from_payload(
+            {"job_id": JOB, "latest_run": {"run_id": "r", "status": "failed", "failure_reason": reason}}
+        )
+        operator = ZenrowsBatchOperator(task_id="t", urls=["https://a.example/"], zenrows_conn_id=zenrows_conn)
+        with pytest.raises(ZenrowsJobError) as failure:
+            operator._verdict(run)
+        assert not isinstance(failure.value, ZenrowsJobFatalError)
 
     def test_a_long_result_set_is_capped_and_says_so(self, zenrows_conn):
         operator = ZenrowsBatchOperator(

@@ -34,6 +34,11 @@ KIND = "batch"
 _ROW_FIELDS = ("task_id", "url", "status", "external_id")
 
 
+# Why a whole run can fail and a retry could not help. The API may add reasons,
+# and one this version does not know is left to the task's retries.
+_FATAL_RUN_FAILURES = frozenset({"insufficient_credits", "subscription_inactive", "api_key_cap_reached"})
+
+
 class ZenrowsBatchOperator(BaseOperator):
     """Submit a Batch job, wait for its run to end, and return its result rows.
 
@@ -207,10 +212,9 @@ class ZenrowsBatchOperator(BaseOperator):
                 f"{run.total - run.completed} of {run.total} tasks were left unattempted."
             )
         if run.status == "failed":
-            # The account-level cause, not the per-task rollup: all three values
-            # the API uses here (no credits, an inactive subscription, a key at
-            # its cap) outlast a retry, which is why this is fatal.
-            raise ZenrowsJobFatalError(
+            # The account-level cause, not the per-task rollup.
+            fatal = run.failure_reason in _FATAL_RUN_FAILURES
+            raise (ZenrowsJobFatalError if fatal else ZenrowsJobError)(
                 f"Batch job {run.job_id} failed: {run.failure_reason or 'no reason reported'}"
                 f"{f' ({run.failure_detail})' if run.failure_detail else ''}."
             )

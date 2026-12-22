@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -49,6 +51,19 @@ def test_a_connection_that_names_no_host_reaches_the_servers_from_the_spec(monke
         bare.fetch("https://example.com/")
         bare.get_job("batch", JOB)
         assert page.called and job.called
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["api.example.com", "https://api.example.com/", "https://api.example.com/v1", " api.example.com/v1/ "],
+)
+def test_a_host_is_read_the_way_people_paste_it(monkeypatch, typed):
+    monkeypatch.setenv(
+        "AIRFLOW_CONN_TYPED",
+        json.dumps({"conn_type": "zenrows", "password": "k", "host": typed, "extra": {"batch_host": typed}}),
+    )
+    settings = ZenrowsHook("typed").get_conn()
+    assert (settings.api_url, settings.batch_url) == ("https://api.example.com",) * 2
 
 
 def test_the_key_travels_in_a_header_and_never_in_the_url(hook: ZenrowsHook):
@@ -221,6 +236,29 @@ def test_a_create_that_may_have_started_a_job_is_not_left_to_airflows_retry(
         router.post(host="async.api.zenrows.com", path="/v1/jobs").mock(side_effect=[answer] * 200)
         with pytest.raises(ZenrowsFatalError, match="may have started"):
             hook.create_job("batch", {"tasks": []}, idempotency_key="k")
+
+
+def test_a_batch_create_that_timed_out_waits_for_its_own_first_attempt(hook: ZenrowsHook, clock):
+    conflict = httpx.Response(409, json={"code": "idempotency_key_conflict"})
+    with respx.mock(assert_all_called=False) as router:
+        router.post(host="async.api.zenrows.com", path="/v1/jobs").mock(
+            side_effect=[
+                httpx.ReadTimeout("no answer"),
+                *[conflict] * (3 * RETRY_ATTEMPTS),
+                httpx.Response(201, json={"job_id": JOB}),
+            ]
+        )
+        assert hook.create_job("batch", {"tasks": []}, idempotency_key="k") == JOB
+
+
+def test_a_batch_key_used_for_another_body_fails_soon(hook: ZenrowsHook, clock):
+    with respx.mock(assert_all_called=False) as router:
+        router.post(host="async.api.zenrows.com", path="/v1/jobs").mock(
+            return_value=httpx.Response(409, json={"code": "idempotency_key_conflict"})
+        )
+        with pytest.raises(ZenrowsFatalError):
+            hook.create_job("batch", {"tasks": []}, idempotency_key="k")
+    assert sum(clock) < 60
 
 
 def test_a_create_waits_an_outage_out_under_one_key(hook: ZenrowsHook, clock):

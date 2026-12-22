@@ -30,6 +30,9 @@ class ZenrowsFetchOperator(BaseOperator):
         and ``premium_proxy`` itself and refuses to be given either.
     :param response_type: convert the page to ``markdown``, ``plaintext`` or
         ``pdf`` before returning it. ``pdf`` needs ``js_render``.
+    :param allowed_status_codes: keep the page when the site answers with one of
+        these, for example ``"404,410"``. The result carries the site's own
+        status in ``target_status_code``.
     :param zenrows_params: any other Fetch parameter, sent as given. A named
         argument wins over the same key here.
     :param zenrows_conn_id: the Zenrows connection to use.
@@ -55,7 +58,6 @@ class ZenrowsFetchOperator(BaseOperator):
         json_response: bool | None = None,
         outputs: str | None = None,
         session_id: int | None = None,
-        original_status: bool | None = None,
         allowed_status_codes: str | None = None,
         zenrows_params: Mapping[str, Any] | None = None,
         zenrows_conn_id: str = ZenrowsHook.default_conn_name,
@@ -75,7 +77,6 @@ class ZenrowsFetchOperator(BaseOperator):
         self.json_response = json_response
         self.outputs = outputs
         self.session_id = session_id
-        self.original_status = original_status
         self.allowed_status_codes = allowed_status_codes
         self.zenrows_params = zenrows_params
         self.zenrows_conn_id = zenrows_conn_id
@@ -94,7 +95,6 @@ class ZenrowsFetchOperator(BaseOperator):
             "json_response": self.json_response,
             "outputs": self.outputs,
             "session_id": self.session_id,
-            "original_status": self.original_status,
             "allowed_status_codes": self.allowed_status_codes,
         }
         return {**dict(self.zenrows_params or {}), **{k: v for k, v in named.items() if v is not None}}

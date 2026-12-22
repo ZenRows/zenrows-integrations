@@ -40,6 +40,8 @@ LEFT_OUT: dict[str, dict[str, str]] = {
         "include": "include=credits wraps the page in a JSON envelope next to the "
         "credits billed, and the operator already returns those credits from the "
         "X-Request-Credits header with the page as it came",
+        "original_status": "the API would answer with the site's status, and the hook fails the "
+        "task on a non-2xx, so the page would be lost; allowed_status_codes keeps it",
     },
     "extract": {},
 }

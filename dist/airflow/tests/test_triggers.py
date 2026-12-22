@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import respx
 
 from zenrows_provider.hooks.zenrows import ZenrowsHook
+from zenrows_provider.triggers import zenrows as triggers
 from zenrows_provider.triggers.zenrows import CLASSPATH, ZenrowsJobTrigger
 
 CRAWL = "c_01M9ZTE04M4HRC5FDW2RTJMH0V"
@@ -112,3 +114,66 @@ async def test_a_broken_poll_yields_an_event_rather_than_raising(zenrows_conn, m
     event = await build(zenrows_conn).run().asend(None)
     assert event.payload["outcome"] == "error"
     assert event.payload["permanent"] is False
+
+
+@pytest.mark.parametrize(
+    ("state", "waits_for", "stopped"),
+    [
+        ("failed", CRAWL, True),
+        (None, CRAWL, True),
+        ("deferred", "c_of_the_next_try", True),
+        ("deferred", CRAWL, False),
+        (RuntimeError("the supervisor is gone"), CRAWL, False),
+    ],
+    ids=["killed", "cleared", "cleared and deferred again", "triggerer restart", "unknown"],
+)
+@pytest.mark.asyncio
+async def test_before_airflow_3_4_a_kill_is_told_from_a_restart(
+    zenrows_conn, monkeypatch, state, waits_for, stopped
+):
+    """There a kill and a triggerer shutdown both arrive as a cancelled run(), and
+    only the first may stop the crawl."""
+
+    def get_task_states(**_kwargs):
+        if isinstance(state, Exception):
+            raise state
+        return {"r": {"t_3": state}}
+
+    monkeypatch.setattr(triggers, "_AIRFLOW_CALLS_ON_KILL", False)
+    monkeypatch.setattr(
+        "airflow.sdk.execution_time.task_runner.RuntimeTaskInstance.get_task_states", get_task_states
+    )
+    monkeypatch.setattr(
+        "airflow.sdk.execution_time.xcom.XCom.get_one",
+        lambda key, **_kwargs: waits_for if key == "zenrows_crawl_id" else None,
+    )
+    trigger = build(zenrows_conn)
+    trigger.task_instance = SimpleNamespace(dag_id="d", task_id="t", run_id="r", map_index=3)
+    assert await _cancel_mid_wait(trigger) is stopped
+
+
+@pytest.mark.asyncio
+async def test_from_airflow_3_4_the_cancelled_wait_leaves_the_kill_to_airflow(zenrows_conn, monkeypatch):
+    monkeypatch.setattr(triggers, "_AIRFLOW_CALLS_ON_KILL", True)
+    assert await _cancel_mid_wait(build(zenrows_conn)) is False
+
+
+async def _cancel_mid_wait(trigger: ZenrowsJobTrigger) -> bool:
+    """Cancel run() while it waits, and say whether the crawl was stopped."""
+    with respx.mock(assert_all_called=False) as router:
+        poll = router.get(host="api.zenrows.com", path=f"/v1/crawls/{CRAWL}").mock(
+            return_value=httpx.Response(200, json={"crawl_id": CRAWL, "status": "running"})
+        )
+        stop = router.post(host="api.zenrows.com", path=f"/v1/crawls/{CRAWL}/stop").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        wait = asyncio.create_task(trigger.run().asend(None))
+        while not poll.called:
+            await asyncio.sleep(0.01)
+        # Airflow cancels again on every loop until the trigger has returned.
+        while not wait.done():
+            wait.cancel()
+            await asyncio.sleep(0)
+        with pytest.raises(asyncio.CancelledError):
+            await wait
+        return stop.called

@@ -8,15 +8,24 @@ twice, which makes that a cost question rather than a style one.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Coroutine
+from contextlib import suppress
 from typing import Any
 
 from airflow.triggers.base import BaseTrigger, TriggerEvent
 
 from zenrows_provider.exceptions import ZenrowsError, ZenrowsWaitTimeout, is_fatal
 from zenrows_provider.hooks.zenrows import ZenrowsHook
+from zenrows_provider.jobs import kind_for
 
 __all__ = ["ZenrowsJobTrigger"]
+
+# Airflow calls a trigger's on_kill() from 3.4 on. Before that, a kill only
+# cancels run(), and so does a triggerer that shuts down or loses the trigger.
+_AIRFLOW_CALLS_ON_KILL = hasattr(BaseTrigger, "on_kill")
+# A triggerer that is shutting down may never answer.
+_STATE_TIMEOUT = 10.0
 
 CLASSPATH = "zenrows_provider.triggers.zenrows.ZenrowsJobTrigger"
 
@@ -80,6 +89,10 @@ class ZenrowsJobTrigger(BaseTrigger):
                 poll_interval=self.poll_interval,
                 deadline=self.deadline,
             )
+        except asyncio.CancelledError:
+            if not _AIRFLOW_CALLS_ON_KILL:
+                await self._finish_despite_cancels(self._cancel_if_killed())
+            raise
         except ZenrowsWaitTimeout as err:
             yield self._event("timeout", message=str(err))
         except ZenrowsError as err:
@@ -101,6 +114,59 @@ class ZenrowsJobTrigger(BaseTrigger):
         if not self.cancel_on_kill:
             return
         await ZenrowsHook(self.zenrows_conn_id).acancel_job(self.job_kind, self.job_id)
+
+    async def _cancel_if_killed(self) -> None:
+        if await self._task_was_killed():
+            await self.on_kill()
+
+    @staticmethod
+    async def _finish_despite_cancels(work: Coroutine[Any, Any, None]) -> None:
+        """The triggerer cancels run() again on every loop until it has returned,
+        and each of those would abort the request that stops the job."""
+        task = asyncio.create_task(work)
+        while not task.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.shield(task)
+
+    async def _task_was_killed(self) -> bool:
+        """Whether run() was cancelled because the task stopped waiting for this
+        job: a user killed, cleared or marked it. After a triggerer restart the
+        task still waits, and another triggerer picks the same job up. When that
+        cannot be read this answers no, because stopping a live job is worse."""
+        # They exist wherever a trigger runs, and nothing else here needs them.
+        from asgiref.sync import sync_to_async
+
+        try:
+            return not await asyncio.wait_for(sync_to_async(self._task_still_waits)(), _STATE_TIMEOUT)
+        except Exception as err:  # noqa: BLE001 - any failure means "unknown"
+            self.log.warning(
+                "Could not tell why the wait for Zenrows %s %s was cancelled, so it was left running: %r",
+                self.job_kind,
+                self.job_id,
+                err,
+            )
+            return False
+
+    def _task_still_waits(self) -> bool:
+        from airflow.sdk.execution_time.task_runner import RuntimeTaskInstance
+        from airflow.sdk.execution_time.xcom import XCom
+
+        ti = self.task_instance
+        states = RuntimeTaskInstance.get_task_states(
+            dag_id=ti.dag_id, task_ids=[ti.task_id], run_ids=[ti.run_id], map_index=ti.map_index
+        )
+        # One task was asked for; a mapped one comes back under another key.
+        (state,) = states[ti.run_id].values()
+        if state != "deferred":
+            return False
+        # A cleared task can be deferred again already, waiting for a new job.
+        return self.job_id == XCom.get_one(
+            key=f"zenrows_{kind_for(self.job_kind).id_field}",
+            dag_id=ti.dag_id,
+            task_id=ti.task_id,
+            run_id=ti.run_id,
+            map_index=ti.map_index,
+        )
 
     def _event(
         self,
