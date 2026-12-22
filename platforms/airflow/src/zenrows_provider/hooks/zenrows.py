@@ -434,10 +434,11 @@ class ZenrowsHook(BaseHook):
         would never reach the API, and clearing a green task to re-scrape would
         quietly return the old results.
 
-        Every HTTP attempt inside one try still shares the key, which is the case
-        that costs money: a worker that submits a job and dies before recording
-        its id gets that job back rather than a second billed one. Pass the
-        operators an ``idempotency_key`` of your own to widen or narrow this.
+        Every HTTP attempt inside one try still shares the key, so a create whose
+        response was lost gets that job back on the hook's own retry rather than
+        a second billed one. A worker that dies after submitting comes back as a
+        new try, and so starts a new job. Pass the operators an
+        ``idempotency_key`` of your own to widen or narrow this.
         """
         ti = context.get("ti") or context.get("task_instance")
         identity = [

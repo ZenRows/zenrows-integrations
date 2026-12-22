@@ -29,7 +29,7 @@ def _server_parts(server: str) -> tuple[str, str]:
 
 
 API_HOST, API_PREFIX = _server_parts("https://api.zenrows.com/v1")
-BATCH_HOST, _ = _server_parts("https://async.api.zenrows.com/v1")
+BATCH_HOST, BATCH_PREFIX = _server_parts("https://async.api.zenrows.com/v1")
 # shared/vars.yaml holds that wait in milliseconds; the form asks for seconds.
 DEFAULT_TIMEOUT_SECONDS = 180000 // 1000
 # The fact behind that default, shared with every other Zenrows client.
@@ -64,7 +64,7 @@ def get_provider_info() -> dict[str, Any]:
                     "batch_host": {
                         "label": "Batch API URL",
                         "description": f"Batch runs on its own host. Leave blank for "
-                        f"{BATCH_HOST}. The path {API_PREFIX} is added for you.",
+                        f"{BATCH_HOST}. The path {BATCH_PREFIX} is added for you.",
                         "schema": {"type": ["string", "null"]},
                     },
                     "timeout": {

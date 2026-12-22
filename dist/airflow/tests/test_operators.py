@@ -136,8 +136,9 @@ class TestBatch:
         ],
     )
     def test_the_verdict(self, status, successful, failed, fail_on_task_failures, expected, zenrows_conn):
-        """``stopped`` is a failure here and a success for a crawl. That divergence
-        is why the two verdicts are written out instead of shared."""
+        """``stopped`` is a failure here, as it is for a crawl. The verdicts still
+        diverge elsewhere (a run that hit no task, a capped crawl), which is why
+        the two are written out instead of shared."""
         operator = ZenrowsBatchOperator(
             task_id="t",
             urls=["https://a.example/"],

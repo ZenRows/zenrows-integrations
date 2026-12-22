@@ -79,6 +79,8 @@ pages, or many of them, should call the hook from a task of its own and write
 the body where bodies belong:
 
 \`\`\`python
+import hashlib
+
 from airflow.sdk import task
 
 from zenrows_provider.hooks.zenrows import ZenrowsHook
@@ -87,7 +89,7 @@ from zenrows_provider.hooks.zenrows import ZenrowsHook
 @task
 def fetch_to_storage(url: str) -> str:
     page = ZenrowsHook().fetch(url, {"js_render": True})
-    key = f"pages/{hash(url)}.html"
+    key = f"pages/{hashlib.sha256(url.encode()).hexdigest()}.html"
     # your own object store; only the key goes to XCom
     return key
 \`\`\`
@@ -185,10 +187,10 @@ from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError
 
 Both create endpoints take an \`Idempotency-Key\`, and the operators send one
 derived from the DAG id, the task id, the run id, the map index, the try number
-and the request body. A worker that submits a job and dies before recording its
-id therefore gets that job back rather than a second billed one, while a retry
-or a Clear starts a fresh job instead of replaying the old one's results. Pass
-\`idempotency_key\` yourself, templated, to control that.
+and the request body. A create whose response was lost gets that job back on
+the hook's own retry rather than a second billed one. A retry or a Clear, and a
+worker that dies after submitting, start a fresh job, which is billed again.
+Pass \`idempotency_key\` yourself, templated, to control that.
 
 ## Cost
 
