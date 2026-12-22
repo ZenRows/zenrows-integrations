@@ -289,6 +289,91 @@ jobs:
             echo "- Commit: [${COMMIT:0:7}]($repo/commit/$COMMIT)"
           } >>"$GITHUB_STEP_SUMMARY"
 
+  # The Airflow host is also a Python package, published to PyPI as
+  # airflow-provider-zenrows. Trusted publishing mints a short-lived token from
+  # this job's own OIDC identity, so the repository stores no PyPI credential, but
+  # it binds that identity to this workflow's file name and to this environment
+  # name: renaming either breaks the publisher.
+  #
+  # EXPECTED TO FAIL UNTIL SOMEBODY CREATES THE PYPI PROJECT. A pending publisher
+  # has to exist before the first upload and only a person can create one, on
+  # pypi.org under Your projects, Publishing, for the project name
+  # airflow-provider-zenrows from ZenRows/zenrows-integrations, workflow
+  # release.yml, environment release. Everything else in the release still tags,
+  # publishes and mirrors; re-run this job once the publisher is there.
+  publish-pypi:
+    name: Publish airflow-provider-zenrows to PyPI
+    needs: [detect, release]
+    if: >-
+      !cancelled() && needs.release.result == 'success'
+      && contains(fromJSON(needs.detect.outputs.packages).*.component, 'airflow')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      COMMIT: ${{ needs.detect.outputs.sha }}
+      PACKAGES: ${{ needs.detect.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@e9d6f990972a57673cdb72ec29e19d42ba28880f # v6.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Read the released version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.[] | select(.component == "airflow") | .version' <<<"$PACKAGES")
+          [ -n "$version" ] || { echo "::error::This release has no airflow version."; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: Build the sdist and the wheel
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          pip install --quiet build==1.3.0
+          python -m build --outdir "$RUNNER_TEMP/pypi" dist/airflow
+          # What is uploaded has to be the version that was tagged.
+          test -f "$RUNNER_TEMP/pypi/airflow_provider_zenrows-$VERSION.tar.gz"
+          test -f "$RUNNER_TEMP/pypi/airflow_provider_zenrows-$VERSION-py3-none-any.whl"
+
+      # A re-run after a partial release finds its own upload and stops there.
+      - name: Check PyPI
+        id: pypi
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          status=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://pypi.org/pypi/airflow-provider-zenrows/$VERSION/json")
+          if [ "$status" = 200 ]; then
+            echo "::notice::airflow-provider-zenrows $VERSION is already on PyPI. Publishing is skipped."
+            echo "published=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to PyPI
+        if: steps.pypi.outputs.published != 'true'
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: ${{ runner.temp }}/pypi
+
+      - name: Write the summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo "## airflow-provider-zenrows $VERSION"
+            echo "- PyPI: [airflow-provider-zenrows $VERSION](https://pypi.org/project/airflow-provider-zenrows/$VERSION/)"
+            echo "- Commit: [${COMMIT:0:7}]($repo/commit/$COMMIT)"
+          } >>"$GITHUB_STEP_SUMMARY"
+
   # Each released host with mirror: in its vars.yaml is pushed to that repo; for
   # the others this is a no-op.
   mirror:
