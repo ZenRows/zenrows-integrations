@@ -1,0 +1,20 @@
+# A code host: the Zenrows provider package for Apache Airflow 3, rendered into
+# dist/airflow/ exactly as it is published to PyPI as airflow-provider-zenrows.
+kind: code
+host: "Airflow"
+host_full: "Apache Airflow"
+# Releases go to PyPI from the release workflow, so nobody uploads anything by hand.
+upload: false
+# A release waits for a prod-approvers approval. PyPI lets a version be yanked
+# but never re-uploaded, so a wrong wheel costs the version number for good.
+approval: true
+# The image the gate builds the wheel in and installs it into, one run per
+# version in airflow_versions. Its Python is the lowest the package supports, so
+# a 3.11 syntax slip cannot pass on a 3.12 runner.
+python_image: "python:3.11-slim"
+# Every Airflow the package claims to work on gets a run: the declared floor,
+# the release that moved `conf` and `AirflowFailException` into airflow.sdk
+# (which is what version_compat.py switches on), and the current release. Each
+# installs with its own official constraints file, because a bare
+# `pip install apache-airflow==3.1.0` does not resolve.
+airflow_versions: "3.1.0 3.2.0 3.4.1"

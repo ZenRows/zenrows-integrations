@@ -363,8 +363,12 @@ for (const file of listFiles(sharedTextDir)) {
 
 // The name is written "Zenrows". "ZenRows" stays only in the GitHub org (ZenRows/…)
 // and the X-ZenRows-Client header.
+// ZenRowsCrawlClient passes too: dify-datasource imports it from the third-party
+// zenrows package, an identifier of someone else's that we can neither rename nor
+// misspell. Only that name is exempt, so a ZenRowsHook of our own, or "ZenRows"
+// in a Python docstring, still fails.
 for (const file of [...snippetSources, ...codeHostReadmes.map((f) => join(platformsDir, f))]) {
-  if (textFile.test(file) && existsSync(file) && /ZenRows(?!\/|-Client)/.test(readFileSync(file, "utf8"))) {
+  if (textFile.test(file) && existsSync(file) && /ZenRows(?!\/|-Client|CrawlClient\b)/.test(readFileSync(file, "utf8"))) {
     errors.push(`${relative(root, file)} writes "ZenRows"; write Zenrows (only the GitHub org ZenRows/ and the X-ZenRows-Client header keep it)`);
   }
 }

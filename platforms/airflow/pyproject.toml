@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "airflow-provider-zenrows"
+version = "{{version}}" # x-release-please-version
+description = "Apache Airflow provider for Zenrows: Fetch, Extract, Batch and Crawl."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Zenrows", email = "{{contact_email}}" }]
+keywords = ["airflow", "zenrows", "scraping", "crawl", "provider"]
+# apache-airflow is the only runtime dependency: it already brings httpx, the
+# async client the trigger needs. The floor is 3.1.0 because airflow.sdk.BaseHook
+# does not exist in 3.0.0 and version_compat.py would need a third shim for one
+# release.
+dependencies = ["apache-airflow>=3.1.0"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Framework :: Apache Airflow",
+  "Framework :: Apache Airflow :: Provider",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
+
+[project.urls]
+Homepage = "https://www.zenrows.com"
+# Airflow reads this one: provider discovery injects it into the provider info
+# as documentation-url, so it is not declared there.
+Documentation = "https://docs.zenrows.com"
+Source = "https://github.com/ZenRows/zenrows-integrations/tree/main/dist/airflow"
+Issues = "https://github.com/ZenRows/zenrows-integrations/issues"
+
+[project.entry-points.apache_airflow_provider]
+provider_info = "zenrows_provider.get_provider_info:get_provider_info"
+
+[project.optional-dependencies]
+test = ["pytest>=8.3", "pytest-asyncio>=1.0", "respx>=0.22"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/zenrows_provider"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "example_dags", "README.md", "LICENSE", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"

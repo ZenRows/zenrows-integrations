@@ -146,6 +146,21 @@
     "dist/o11": {
       "component": "o11",
       "package-name": "o11"
+    },
+    "dist/airflow": {
+      "component": "airflow",
+      "package-name": "airflow-provider-zenrows",
+      "release-as": "0.1.0",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "pyproject.toml"
+        },
+        {
+          "type": "generic",
+          "path": "src/zenrows_provider/__init__.py"
+        }
+      ]
     }
   }
 }
