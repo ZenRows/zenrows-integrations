@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "airflow-provider-zenrows"
-version = "0.1.0" # x-release-please-version
+version = "0.0.0" # x-release-please-version
 description = "Apache Airflow provider for Zenrows: Fetch, Extract, Batch and Crawl."
 readme = "README.md"
 license = "MIT"

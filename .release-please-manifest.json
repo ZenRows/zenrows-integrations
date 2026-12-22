@@ -5,5 +5,5 @@
   "dist/openai": "0.2.0",
   "dist/cursor": "0.3.0",
   "dist/o11": "0.2.0",
-  "dist/airflow": "0.1.0"
+  "dist/airflow": "0.0.0"
 }
