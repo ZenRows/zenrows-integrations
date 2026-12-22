@@ -912,9 +912,10 @@ test("a snippet on two lines fails", fails(snippet("One fact.\nAnother fact.\n")
 test("a snippet named only in a code host README isn't a use", warns({ ...piece, "shared/text/cost.md": "A request costs 5 credits.\n", "platforms/piece/README.md": "# Piece\n\nUses `{{< cost}}`.\n" }, "isn't used by any skill or host"));
 // Python is exempt: dify-datasource imports ZenRowsCrawlClient, a name from the
 // third-party zenrows package that this repo does not own.
-test('"ZenRows" in a Python file passes, and still fails everywhere else', () => {
+test('the third-party ZenRowsCrawlClient passes; any other "ZenRows" in Python still fails', () => {
   passes({ ...piece, "platforms/piece/src/client.py": "from zenrows import ZenRowsCrawlClient\n" })();
-  fails({ ...piece, "platforms/piece/src/index.ts": "export const c = \"ZenRowsCrawlClient\";\n" }, 'platforms/piece/src/index.ts writes "ZenRows"')();
+  fails({ ...piece, "platforms/piece/src/client.py": "class ZenRowsHook:\n    pass\n" }, 'platforms/piece/src/client.py writes "ZenRows"')();
+  fails({ ...piece, "platforms/piece/src/client.py": '"""Talks to ZenRows."""\n' }, 'platforms/piece/src/client.py writes "ZenRows"')();
 });
 test('"ZenRows" in a host fails; the GitHub org and the client header pass', () => {
   fails({ ...piece, "platforms/piece/src/index.ts": "export const name = \"ZenRows\";\n" }, 'platforms/piece/src/index.ts writes "ZenRows"; write Zenrows')();
