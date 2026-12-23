@@ -20,6 +20,7 @@ import json
 import random
 import time
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from urllib.parse import quote, urlsplit
 from dataclasses import dataclass
 from typing import Any, TypeVar
@@ -255,21 +256,33 @@ class ZenrowsHook(BaseHook):
     # --- connection ----------------------------------------------------
 
     def get_conn(self) -> _Settings:
-        return _parse_settings(self.get_connection(self.zenrows_conn_id))
+        try:
+            conn = self.get_connection(self.zenrows_conn_id)
+        except Exception as err:
+            raise self._lookup_error(err) from err
+        return _parse_settings(conn)
 
     async def aget_conn(self) -> _Settings:
         try:
-            # The documented path: calling the sync get_connection from the event
-            # loop thread can deadlock against the supervisor when another
-            # coroutine is already talking to it.
-            conn = await self.aget_connection(self.zenrows_conn_id)
-        except ImportError:
-            # Airflow 3.1's async lookup reads the connection only through the
-            # task supervisor, which a triggerer process does not have, so it
-            # raises on the import of SUPERVISOR_COMMS. A worker thread keeps the
-            # event loop free, which is the part that actually matters here.
-            conn = await asyncio.to_thread(self.get_connection, self.zenrows_conn_id)
+            try:
+                # The documented path: calling the sync get_connection from the
+                # event loop thread can deadlock against the supervisor when
+                # another coroutine is already talking to it.
+                conn = await self.aget_connection(self.zenrows_conn_id)
+            except ImportError:
+                # Airflow 3.1's async lookup reads the connection only through the
+                # task supervisor, which a triggerer process does not have, so it
+                # raises on the import of SUPERVISOR_COMMS. A worker thread keeps
+                # the event loop free, which is the part that actually matters.
+                conn = await asyncio.to_thread(self.get_connection, self.zenrows_conn_id)
+        except Exception as err:
+            raise self._lookup_error(err) from err
         return _parse_settings(conn)
+
+    def _lookup_error(self, err: Exception) -> ZenrowsError:
+        """Not fatal, even for "not defined": Airflow 3.4 says that too when its own
+        API server or a secrets backend did not answer."""
+        return ZenrowsError(f"Could not read connection {self.zenrows_conn_id}: {type(err).__name__}: {err}")
 
     def test_connection(self) -> tuple[bool, str]:
         """Read the prepared Extract domains, which is free and answers 401 on a
@@ -383,7 +396,7 @@ class ZenrowsHook(BaseHook):
 
     def get_job(self, kind: str, job_id: str, *, ended: bool = False) -> JobSnapshot:
         """One status read. ``ended`` is what it means on ``iter_results``."""
-        settings = self.get_conn()
+        settings = self._read_ended(kind, job_id, self.get_conn) if ended else self.get_conn()
         with self._client(settings) as client:
 
             def read() -> JobSnapshot:
@@ -404,8 +417,14 @@ class ZenrowsHook(BaseHook):
         A read that fails for a reason that can pass counts as "still running",
         so an outage shorter than the deadline costs a wait and not the job.
         """
-        settings = self.get_conn()
         delays = poll_delays(poll_interval)
+        while True:
+            try:
+                settings = self.get_conn()
+                break
+            except ZenrowsError as err:
+                self._tolerate(err, kind, job_id)
+            time.sleep(self._after_poll(None, kind, job_id, deadline, next(delays)))
         with self._client(settings) as client:
             while True:
                 snapshot: JobSnapshot | None = None
@@ -427,8 +446,14 @@ class ZenrowsHook(BaseHook):
         blocking call here stalls every other deferred task on the machine and,
         past thirty seconds, gets the triggerer's whole workload reassigned.
         """
-        settings = await self.aget_conn()
         delays = poll_delays(poll_interval)
+        while True:
+            try:
+                settings = await self.aget_conn()
+                break
+            except ZenrowsError as err:
+                self._tolerate(err, kind, job_id)
+            await asyncio.sleep(self._after_poll(None, kind, job_id, deadline, next(delays)))
         async with self._aclient(settings) as client:
             while True:
                 snapshot: JobSnapshot | None = None
@@ -455,7 +480,7 @@ class ZenrowsHook(BaseHook):
         its own retry costs nothing.
         """
         product = kind_for(kind)
-        settings = self.get_conn()
+        settings = self._read_ended(kind, job_id, self.get_conn) if ended else self.get_conn()
         cursor: str | None = None
         with self._client(settings) as client:
             while True:
@@ -476,21 +501,49 @@ class ZenrowsHook(BaseHook):
                 cursor = next_cursor
 
     def cancel_job(self, kind: str, job_id: str) -> None:
-        """Stop the job server-side. Cancelling one that already ended is a no-op."""
+        """Stop the job server-side. Cancelling one that already ended is a no-op.
+
+        It never raises a ``ZenrowsError``: callers cancel on their way to raising
+        the error that decides whether Airflow retries, and this must not replace it.
+        """
         product = kind_for(kind)
-        settings = self.get_conn()
-        with self._client(settings) as client:
-            self._cancel(lambda request: self._send(client, settings, request, retry=True), product, job_id)
+        try:
+            settings = self.get_conn()
+            with self._client(settings) as client:
+                self._send(client, settings, product.cancel_request(job_id), retry=True)
+        except ZenrowsError as err:
+            self.log.warning("Could not cancel %s %s: %s", product.noun, job_id, err)
 
     async def acancel_job(self, kind: str, job_id: str) -> None:
         product = kind_for(kind)
-        settings = await self.aget_conn()
-        async with self._aclient(settings) as client:
-            request = product.cancel_request(job_id)
-            try:
-                await self._asend(client, settings, request, retry=True)
-            except ZenrowsError as err:
-                self.log.warning("Could not cancel %s %s: %s", product.noun, job_id, err)
+        try:
+            settings = await self.aget_conn()
+            async with self._aclient(settings) as client:
+                await self._asend(client, settings, product.cancel_request(job_id), retry=True)
+        except ZenrowsError as err:
+            self.log.warning("Could not cancel %s %s: %s", product.noun, job_id, err)
+
+    @contextmanager
+    def paid_job(self, kind: str, job_id: str, *, cancel: bool) -> Iterator[None]:
+        """Everything an operator does between buying a job and its end.
+
+        A failure in here is final, Airflow's own included, such as an XCom that
+        could not be saved: Airflow's retry would send a new key and buy a second
+        job. The one already bought is cancelled if ``cancel`` allows it. A
+        deferral passes through, because it is not an ``Exception``.
+        """
+        try:
+            yield
+        except Exception as err:
+            if cancel:
+                self.cancel_job(kind, job_id)
+            if is_fatal(err):
+                raise
+            raise ZenrowsJobFatalError(
+                f"The task stopped waiting for Zenrows {kind_for(kind).noun} {job_id}: "
+                f"{type(err).__name__}: {err}. It is not retried, because a retry would start and "
+                "bill another one."
+            ) from err
 
     def defer_margin(self, poll_interval: float) -> float:
         """How much longer than its own deadline a deferral has to live, in
@@ -586,12 +639,6 @@ class ZenrowsHook(BaseHook):
                 f"Zenrows {kind_for(kind).noun} {job_id} was {state} at the job_timeout."
             )
         return min(delay, remaining)
-
-    def _cancel(self, send: Any, product: Any, job_id: str) -> None:
-        try:
-            send(product.cancel_request(job_id))
-        except ZenrowsError as err:
-            self.log.warning("Could not cancel %s %s: %s", product.noun, job_id, err)
 
     def _snapshot(self, client: httpx.Client, settings: _Settings, kind: str, job_id: str) -> JobSnapshot:
         product = kind_for(kind)

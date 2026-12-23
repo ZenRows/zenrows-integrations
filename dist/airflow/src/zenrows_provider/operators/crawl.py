@@ -104,35 +104,34 @@ class ZenrowsCrawlOperator(BaseOperator):
         hook = ZenrowsHook(self.zenrows_conn_id)
         body = self._body()
         key = self.idempotency_key or hook.idempotency_key(context, body)
+        if self.deferrable:
+            # Never None, or a deployment with no triggerer leaves this task
+            # deferred for good: nothing reaps a NULL trigger timeout. Longer
+            # than the deadline the trigger was given, so the trigger is the
+            # one that gives up: see ZenrowsHook.defer_margin.
+            # Worked out before the job is bought, because it reads the connection.
+            timeout = self.job_timeout + timedelta(seconds=hook.defer_margin(self.poll_interval))
         crawl_id = hook.create_job(KIND, body, idempotency_key=key)
         self._crawl_id = crawl_id
         self.log.info("Started Zenrows crawl %s from %s", crawl_id, self.url)
-        context["ti"].xcom_push(key="zenrows_crawl_id", value=crawl_id)
+        with hook.paid_job(KIND, crawl_id, cancel=self.cancel_on_kill):
+            context["ti"].xcom_push(key="zenrows_crawl_id", value=crawl_id)
 
-        deadline = time.time() + self.job_timeout.total_seconds()
-        if self.deferrable:
-            self.defer(
-                trigger=ZenrowsJobTrigger(
-                    job_kind=KIND,
-                    job_id=crawl_id,
-                    zenrows_conn_id=self.zenrows_conn_id,
-                    poll_interval=self.poll_interval,
-                    deadline=deadline,
-                    cancel_on_kill=self.cancel_on_kill,
-                ),
-                method_name="execute_complete",
-                # Never None, or a deployment with no triggerer leaves this task
-                # deferred for good: nothing reaps a NULL trigger timeout. Longer
-                # than the deadline the trigger was given, so the trigger is the
-                # one that gives up: see ZenrowsHook.defer_margin.
-                timeout=self.job_timeout + timedelta(seconds=hook.defer_margin(self.poll_interval)),
-            )
-        try:
+            deadline = time.time() + self.job_timeout.total_seconds()
+            if self.deferrable:
+                self.defer(
+                    trigger=ZenrowsJobTrigger(
+                        job_kind=KIND,
+                        job_id=crawl_id,
+                        zenrows_conn_id=self.zenrows_conn_id,
+                        poll_interval=self.poll_interval,
+                        deadline=deadline,
+                        cancel_on_kill=self.cancel_on_kill,
+                    ),
+                    method_name="execute_complete",
+                    timeout=timeout,
+                )
             crawl = hook.wait_for_job(KIND, crawl_id, poll_interval=self.poll_interval, deadline=deadline)
-        except Exception:
-            # Whatever ended the wait, the job may still be running and billed.
-            self._cancel(hook, crawl_id)
-            raise
         return self._finish(hook, crawl)
 
     def execute_complete(self, context: Context, event: dict[str, Any] | None = None) -> dict[str, Any]:
