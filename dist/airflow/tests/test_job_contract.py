@@ -22,7 +22,7 @@ except ImportError:  # Airflow 3.1
 
 from conftest import API_KEY, CONN_TIMEOUT, FakeTaskInstance
 from zenrows_provider.exceptions import ZenrowsError, ZenrowsFatalError, ZenrowsJobFatalError
-from zenrows_provider.hooks.zenrows import RETRY_ATTEMPTS
+from zenrows_provider.hooks.zenrows import RETRY_ATTEMPTS, ZenrowsHook
 from zenrows_provider.operators.batch import ZenrowsBatchOperator
 from zenrows_provider.operators.crawl import ZenrowsCrawlOperator
 from zenrows_provider.triggers.zenrows import CLASSPATH, ZenrowsJobTrigger
@@ -348,6 +348,120 @@ def test_a_finished_job_is_never_bought_again_because_reading_it_failed(
         router[endpoint].mock(return_value=httpx.Response(503))
         with pytest.raises(ZenrowsJobFatalError, match="ended, but reading it failed"):
             operator.execute_complete(context, event=ended)
+
+
+class AirflowIsDown(RuntimeError):
+    """What Airflow raises when its own API server does not answer."""
+
+
+def _connection_outage(monkeypatch, failures: int, *, after: int = 0) -> None:
+    """Fail the connection lookups after the first ``after``, ``failures`` times."""
+    lookup, calls = ZenrowsHook.get_connection, []
+
+    def get_connection(conn_id: str):
+        calls.append(conn_id)
+        if after < len(calls) <= after + failures:
+            raise AirflowIsDown("no answer")
+        return lookup(conn_id)
+
+    async def aget_connection(conn_id: str):
+        return get_connection(conn_id)
+
+    monkeypatch.setattr(ZenrowsHook, "get_connection", staticmethod(get_connection))
+    monkeypatch.setattr(ZenrowsHook, "aget_connection", staticmethod(aget_connection))
+
+
+@pytest.mark.parametrize("deferrable", [False, True], ids=["worker", "deferred"])
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_an_airflow_error_after_the_create_cancels_the_job_for_good(product: Product, deferrable, zenrows_conn):
+    """Airflow's retry would send a new key, and so buy a second job."""
+
+    class Unsaved(FakeTaskInstance):
+        def xcom_push(self, key: str, value: Any) -> None:
+            raise AirflowIsDown("no answer")
+
+    with mock_api(product) as router:
+        with pytest.raises(ZenrowsJobFatalError, match=product.job_id):
+            build(product, zenrows_conn, deferrable=deferrable).execute({"ti": Unsaved()})
+        assert router["cancel"].called
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_cancel_on_kill_false_leaves_the_job_after_an_airflow_error(product: Product, zenrows_conn):
+    class Unsaved(FakeTaskInstance):
+        def xcom_push(self, key: str, value: Any) -> None:
+            raise AirflowIsDown("no answer")
+
+    with mock_api(product) as router:
+        with pytest.raises(ZenrowsJobFatalError):
+            build(product, zenrows_conn, deferrable=False, cancel_on_kill=False).execute({"ti": Unsaved()})
+        assert not router["cancel"].called
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_nothing_reads_the_connection_between_the_create_and_the_deferral(
+    product: Product, context, zenrows_conn, monkeypatch
+):
+    """A lookup there would be one more thing that can fail with a job already bought."""
+    lookup = ZenrowsHook.get_connection
+    with mock_api(product) as router:
+
+        def get_connection(conn_id: str):
+            assert not router["create"].called
+            return lookup(conn_id)
+
+        monkeypatch.setattr(ZenrowsHook, "get_connection", staticmethod(get_connection))
+        with pytest.raises(TaskDeferred):
+            build(product, zenrows_conn, deferrable=True).execute(context)
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_a_wait_outlasts_a_connection_that_cannot_be_read(product: Product, context, zenrows_conn, monkeypatch, clock):
+    _connection_outage(monkeypatch, failures=5, after=1)
+    with mock_api(product) as router:
+        assert build(product, zenrows_conn, deferrable=False).execute(context)["results"]
+        assert router["create"].call_count == 1
+        assert not router["cancel"].called
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+@pytest.mark.asyncio
+async def test_the_trigger_outlasts_a_connection_that_cannot_be_read(product: Product, zenrows_conn, monkeypatch, clock):
+    _connection_outage(monkeypatch, failures=5)
+    trigger = ZenrowsJobTrigger(
+        job_kind=product.kind,
+        job_id=product.job_id,
+        zenrows_conn_id=zenrows_conn,
+        poll_interval=0.01,
+        deadline=_far_future(),
+    )
+    with mock_api(product):
+        event = await trigger.run().asend(None)
+    assert event.payload["outcome"] == "terminal"
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_a_finished_job_is_never_bought_again_because_its_connection_failed(
+    product: Product, context, zenrows_conn, monkeypatch, clock
+):
+    operator = build(product, zenrows_conn, deferrable=True)
+    ended = {"outcome": "terminal", "job_kind": product.kind, "job_id": product.job_id}
+    with mock_api(product):
+        _connection_outage(monkeypatch, failures=5)
+        assert operator.execute_complete(context, event=ended)["results"]
+
+        _connection_outage(monkeypatch, failures=10_000)
+        with pytest.raises(ZenrowsJobFatalError, match="ended, but reading it failed"):
+            operator.execute_complete(context, event=ended)
+
+
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_a_cancel_that_fails_does_not_make_the_timeout_retryable(product: Product, context, zenrows_conn, monkeypatch):
+    _connection_outage(monkeypatch, failures=10_000)
+    with pytest.raises(ZenrowsFatalError):
+        build(product, zenrows_conn, deferrable=True).execute_complete(
+            context, event={"outcome": "timeout", "job_id": product.job_id}
+        )
 
 
 @pytest.mark.parametrize("product", PRODUCTS, ids=IDS)

@@ -106,38 +106,37 @@ class ZenrowsBatchOperator(BaseOperator):
         hook = ZenrowsHook(self.zenrows_conn_id)
         body = self._body()
         key = self.idempotency_key or hook.idempotency_key(context, body)
+        if self.deferrable:
+            # Never None. The scheduler reaps a deferred task with
+            # trigger_timeout < utcnow(), and NULL never satisfies that, so a
+            # deferral with no timeout waits forever when no triggerer runs.
+            # Longer than the deadline the trigger was given, so the trigger
+            # is the one that gives up: see ZenrowsHook.defer_margin.
+            # Worked out before the job is bought, because it reads the connection.
+            timeout = self.job_timeout + timedelta(seconds=hook.defer_margin(self.poll_interval))
         job_id = hook.create_job(KIND, body, idempotency_key=key)
         self._job_id = job_id
         self.log.info("Submitted Zenrows batch job %s", job_id)
-        # Before any waiting, so a task that times out or is killed still leaves
-        # the job findable.
-        context["ti"].xcom_push(key="zenrows_job_id", value=job_id)
+        with hook.paid_job(KIND, job_id, cancel=self.cancel_on_kill):
+            # Before any waiting, so a task that times out or is killed still leaves
+            # the job findable.
+            context["ti"].xcom_push(key="zenrows_job_id", value=job_id)
 
-        deadline = time.time() + self.job_timeout.total_seconds()
-        if self.deferrable:
-            self.defer(
-                trigger=ZenrowsJobTrigger(
-                    job_kind=KIND,
-                    job_id=job_id,
-                    zenrows_conn_id=self.zenrows_conn_id,
-                    poll_interval=self.poll_interval,
-                    deadline=deadline,
-                    cancel_on_kill=self.cancel_on_kill,
-                ),
-                method_name="execute_complete",
-                # Never None. The scheduler reaps a deferred task with
-                # trigger_timeout < utcnow(), and NULL never satisfies that, so a
-                # deferral with no timeout waits forever when no triggerer runs.
-                # Longer than the deadline the trigger was given, so the trigger
-                # is the one that gives up: see ZenrowsHook.defer_margin.
-                timeout=self.job_timeout + timedelta(seconds=hook.defer_margin(self.poll_interval)),
-            )
-        try:
+            deadline = time.time() + self.job_timeout.total_seconds()
+            if self.deferrable:
+                self.defer(
+                    trigger=ZenrowsJobTrigger(
+                        job_kind=KIND,
+                        job_id=job_id,
+                        zenrows_conn_id=self.zenrows_conn_id,
+                        poll_interval=self.poll_interval,
+                        deadline=deadline,
+                        cancel_on_kill=self.cancel_on_kill,
+                    ),
+                    method_name="execute_complete",
+                    timeout=timeout,
+                )
             run = hook.wait_for_job(KIND, job_id, poll_interval=self.poll_interval, deadline=deadline)
-        except Exception:
-            # Whatever ended the wait, the job may still be running and billed.
-            self._cancel(hook, job_id)
-            raise
         return self._finish(hook, run)
 
     def execute_complete(self, context: Context, event: dict[str, Any] | None = None) -> dict[str, Any]:
