@@ -39,6 +39,7 @@ from zenrows_provider.exceptions import (
     is_fatal,
 )
 from zenrows_provider.jobs import BATCH, JobRequest, JobSnapshot, kind_for
+from zenrows_provider.version_compat import AirflowTaskTimeout
 
 __all__ = ["PageResponse", "RETRY_ATTEMPTS", "ZenrowsHook", "poll_delays", "slowest_call"]
 
@@ -382,6 +383,12 @@ class ZenrowsHook(BaseHook):
 
             try:
                 return self._outlast(create, worth_waiting)
+            except AirflowTaskTimeout as err:
+                raise ZenrowsFatalError(
+                    f"execution_timeout ended the task before Zenrows confirmed this {product.noun}. "
+                    "It is not retried, because a retry could start and bill another one; check "
+                    "your Zenrows dashboard before you clear the task."
+                ) from err
             except ZenrowsError as err:
                 if not _is_outage(err) and err.code not in IDEMPOTENCY_IN_FLIGHT_CODES:
                     raise
@@ -529,12 +536,14 @@ class ZenrowsHook(BaseHook):
 
         A failure in here is final, Airflow's own included, such as an XCom that
         could not be saved: Airflow's retry would send a new key and buy a second
-        job. The one already bought is cancelled if ``cancel`` allows it. A
-        deferral passes through, because it is not an ``Exception``.
+        job. The one already bought is cancelled if ``cancel`` allows it.
+
+        ``execution_timeout`` is named because it is not an ``Exception``. Neither
+        is a deferral, which passes through.
         """
         try:
             yield
-        except Exception as err:
+        except (Exception, AirflowTaskTimeout) as err:
             if cancel:
                 self.cancel_job(kind, job_id)
             if is_fatal(err):
@@ -604,14 +613,15 @@ class ZenrowsHook(BaseHook):
     def _read_ended(self, kind: str, job_id: str, read: Callable[[], _T]) -> _T:
         try:
             return self._outlast(read, lambda err: not is_fatal(err))
-        except ZenrowsError as err:
+        except (ZenrowsError, AirflowTaskTimeout) as err:
+            why = err if isinstance(err, ZenrowsError) else ZenrowsError("execution_timeout ended the task")
             raise ZenrowsJobFatalError(
-                f"Zenrows {kind_for(kind).noun} {job_id} ended, but reading it failed: {err}. It is "
+                f"Zenrows {kind_for(kind).noun} {job_id} ended, but reading it failed: {why}. It is "
                 "not retried, because a retry would start and bill another one; its results can "
                 "still be read with ZenrowsHook.iter_results.",
-                status=err.status,
-                code=err.code,
-                request_id=err.request_id,
+                status=why.status,
+                code=why.code,
+                request_id=why.request_id,
             ) from err
 
     def _tolerate(self, err: ZenrowsError, kind: str, job_id: str) -> None:

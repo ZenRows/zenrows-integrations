@@ -26,6 +26,7 @@ from zenrows_provider.hooks.zenrows import RETRY_ATTEMPTS, ZenrowsHook
 from zenrows_provider.operators.batch import ZenrowsBatchOperator
 from zenrows_provider.operators.crawl import ZenrowsCrawlOperator
 from zenrows_provider.triggers.zenrows import CLASSPATH, ZenrowsJobTrigger
+from zenrows_provider.version_compat import AirflowFailException, AirflowTaskTimeout
 
 BATCH_ID = "01M9ZTD3XF88J591KZ8Q4AF24R"
 CRAWL_ID = "c_01M9ZTE04M4HRC5FDW2RTJMH0V"
@@ -384,6 +385,22 @@ def test_an_airflow_error_after_the_create_cancels_the_job_for_good(product: Pro
         with pytest.raises(ZenrowsJobFatalError, match=product.job_id):
             build(product, zenrows_conn, deferrable=deferrable).execute({"ti": Unsaved()})
         assert router["cancel"].called
+
+
+@pytest.mark.parametrize("during", ["create", "status", "results"])
+@pytest.mark.parametrize("product", PRODUCTS, ids=IDS)
+def test_an_execution_timeout_does_not_buy_a_second_job(product: Product, during, context, zenrows_conn):
+    """Airflow retries a task that reached its execution_timeout."""
+
+    def expire(_request):
+        raise AirflowTaskTimeout("Timeout")
+
+    with mock_api(product) as router:
+        router[during].side_effect = expire
+        with pytest.raises(AirflowFailException):
+            build(product, zenrows_conn, deferrable=False).execute(context)
+        # Before the create answers there is no id to cancel, and an ended job needs none.
+        assert router["cancel"].called == (during == "status")
 
 
 @pytest.mark.parametrize("product", PRODUCTS, ids=IDS)

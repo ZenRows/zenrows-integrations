@@ -176,7 +176,8 @@ the hook's own retry rather than a second billed one. A retry or a Clear, and a
 worker that dies after submitting, start a fresh job, which is billed again.
 Pass `idempotency_key` yourself, templated, to control that.
 
-An outage of Zenrows, the network or Airflow itself does not buy a second job:
+An outage of Zenrows, the network or Airflow itself does not buy a second job,
+and neither does a task that reaches its `execution_timeout`:
 
 - While the job runs, a poll that fails is tried again until `job_timeout`. A
   task that stops waiting for any reason tries to cancel its job, unless you set
