@@ -127,9 +127,8 @@ bare `pip install apache-airflow==3.1.0` in a clean image does not resolve.
 
 ## Releasing
 
-`dist/airflow` is a release-please package, starting at `0.1.0`, tagged
-`airflow-v<version>`. `release-as` in `release-please-config.json` pins that first
-version; remove it once 0.1.0 is out, or every later release is 0.1.0 too. Both `pyproject.toml` and `src/zenrows_provider/__init__.py`
+`dist/airflow` is a release-please package, tagged `airflow-v<version>`. Both
+`pyproject.toml` and `src/zenrows_provider/__init__.py`
 carry the `# x-release-please-version` annotation and are listed as that package's
 `extra-files`, so a release PR moves the version in the same two places the
 render would.
@@ -139,14 +138,10 @@ wheel from `dist/airflow` at the tag and uploads them with PyPI trusted
 publishing, which mints a short-lived token from the workflow's OIDC identity and
 needs no stored secret.
 
-**That job is expected to fail until somebody creates the PyPI project.** Trusted
-publishing has to be set up before the first upload, and a pending publisher can
-only be created by a person with a PyPI account: on https://pypi.org, under
-*Your projects, Publishing*, add a pending publisher for the project name
-`airflow-provider-zenrows` for `ZenRows/zenrows-integrations`, workflow
-`release.yml` and environment `release`. The first release before that exists
-tags and publishes everything else and leaves one red job; re-run it once the
-publisher is there.
+PyPI accepts the upload because the project, in the ZenRows organization there,
+trusts `release.yml` and the `release` environment of this repository. Renaming
+either breaks publishing until an owner of that organization updates the
+publisher.
 
 ## Not in this version
 
