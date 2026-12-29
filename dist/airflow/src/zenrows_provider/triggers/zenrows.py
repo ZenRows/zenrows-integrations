@@ -101,7 +101,8 @@ class ZenrowsJobTrigger(BaseTrigger):
             # and to keep the retry classification.
             yield self._event("error", message=str(err), permanent=is_fatal(err))
         except Exception as err:  # noqa: BLE001 - a broken poll must not wedge the task
-            yield self._event("error", message=f"{type(err).__name__}: {err}")
+            # Permanent, as in ZenrowsHook.paid_job: a retry would buy another job.
+            yield self._event("error", message=f"{type(err).__name__}: {err}", permanent=True)
         else:
             yield self._event("terminal", job_status=snapshot.status)
 

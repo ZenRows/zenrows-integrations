@@ -14,8 +14,8 @@ except ImportError:  # Airflow 3.1
     from airflow.configuration import conf
 
 try:
-    from airflow.sdk.exceptions import AirflowFailException
+    from airflow.sdk.exceptions import AirflowFailException, AirflowTaskTimeout
 except ImportError:  # Airflow 3.1
-    from airflow.exceptions import AirflowFailException
+    from airflow.exceptions import AirflowFailException, AirflowTaskTimeout
 
-__all__ = ["AirflowFailException", "conf"]
+__all__ = ["AirflowFailException", "AirflowTaskTimeout", "conf"]

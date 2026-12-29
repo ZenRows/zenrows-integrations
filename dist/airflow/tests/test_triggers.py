@@ -104,8 +104,8 @@ async def test_a_kill_leaves_the_crawl_alone_when_asked_to(zenrows_conn):
 @pytest.mark.asyncio
 async def test_a_broken_poll_yields_an_event_rather_than_raising(zenrows_conn, monkeypatch):
     """Raising out of run() fails the task instead of resuming it, which loses both
-    the chance to cancel the job and the retry classification."""
-
+    the chance to cancel the job and the retry classification. It is permanent,
+    because Airflow's retry would buy another job."""
 
     async def broken(*_args, **_kwargs):
         raise RuntimeError("a bug, not an outage")
@@ -113,7 +113,7 @@ async def test_a_broken_poll_yields_an_event_rather_than_raising(zenrows_conn, m
     monkeypatch.setattr(ZenrowsHook, "await_job", broken)
     event = await build(zenrows_conn).run().asend(None)
     assert event.payload["outcome"] == "error"
-    assert event.payload["permanent"] is False
+    assert event.payload["permanent"] is True
 
 
 @pytest.mark.parametrize(
