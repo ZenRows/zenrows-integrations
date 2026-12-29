@@ -138,7 +138,7 @@ wheel from `dist/airflow` at the tag and uploads them with PyPI trusted
 publishing, which mints a short-lived token from the workflow's OIDC identity and
 needs no stored secret.
 
-PyPI accepts the upload because the project, in the ZenRows organization there,
+PyPI accepts the upload because the project, in the Zenrows organization there,
 trusts `release.yml` and the `release` environment of this repository. Renaming
 either breaks publishing until an owner of that organization updates the
 publisher.
