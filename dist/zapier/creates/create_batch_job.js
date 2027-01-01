@@ -63,7 +63,7 @@ module.exports = {
         key: "schedule",
         label: "Schedule",
         type: "text",
-        helpText: "For a scheduled job only, as JSON with exactly one of at, rate or calendar, for example {\"rate\": \"1 day\"}.",
+        helpText: "For a scheduled job only, as JSON with exactly one of at, rate or calendar, for example {\"rate\": {\"every\": 1, \"unit\": \"day\"}}.",
         required: false,
       },
       {

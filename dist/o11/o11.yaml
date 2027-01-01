@@ -1100,7 +1100,7 @@ listings:
       sources:
         - kind: openapi
           reference: https://www.zenrows.com/openapi.json
-          sha256: 10df72b9055dcac9184c586e7aba14102f16506926a35e4e44a202bc4b6a95ac
+          sha256: 30354bef23c59415d3acab9fe0c971b57db472d39196f63d2252c0c4f6b09acb
           observedAt: 2026-11-13T09:00:00Z
       included:
         - endpointId: fetch
@@ -1262,8 +1262,5 @@ listings:
           reason: Not offered on o11.
         - method: POST
           path: /ask
-          reason: Not offered on o11.
-        - method: POST
-          path: /mcp
           reason: Not offered on o11.
       conflicts: []
